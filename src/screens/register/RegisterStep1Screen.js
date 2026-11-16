@@ -11,6 +11,7 @@ import {
 } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import { Ionicons } from "@expo/vector-icons";
+import { Icono } from "../../components/BeeIcons";
 
 import RegisterLayout from "../../components/RegisterLayout";
 import PrimaryButton from "../../components/PrimaryButton";
@@ -20,6 +21,10 @@ import { useAuth } from "../../context/AuthContext";
 import { COLORS } from "../../theme/colors";
 import { styles } from "./RegisterStep1Screen.styles";
 import { MAX_FOTOS, MIN_FOTOS } from "../../config/fotos";
+import { eliminarImagenRemota } from "../../services/meliponarioRemotePhotos";
+
+// Teléfono de contacto público: 7 a 30 caracteres (regla del backend).
+const TELEFONO_VALIDO = /^[0-9+()\-\s]{7,30}$/;
 
 const MAX_IMAGES = MAX_FOTOS;
 
@@ -30,19 +35,19 @@ const OFERTAS = [
     value: "visitas",
     label: "Visitas",
     help: "Recibe visitantes o recorridos.",
-    icon: "walk-outline",
+    icon: "bee:visita",
   },
   {
     value: "miel",
     label: "Venta de miel",
     help: "Vende miel u otros productos.",
-    icon: "flask-outline",
+    icon: "bee:gota",
   },
   {
     value: "ambos",
     label: "Ambas",
     help: "Recibe visitas y vende miel.",
-    icon: "star-outline",
+    icon: "bee:panal",
   },
 ];
 
@@ -94,7 +99,7 @@ export default function RegisterStep1Screen({ navigation }) {
   const responsableNombre = useMemo(() => {
     // Al editar un aprobado, el responsable es el dueño del meliponario
     // (puede editarlo el trabajador de campo que lo aprobó).
-    if (draft?.modoEdicion === "aprobado" && draft?.responsableNombre) {
+    if (draft?.modoEdicion && draft?.responsableNombre) {
       return draft.responsableNombre;
     }
 
@@ -139,6 +144,22 @@ export default function RegisterStep1Screen({ navigation }) {
   const [oferta, setOferta] = useState(
     ofertaDesdeDraft(draft)
   );
+
+  // Contacto que se mostrará en el mapa público. El teléfono es
+  // obligatorio para publicar; el nombre es opcional. Puede ser del
+  // responsable, una cooperativa o quien atienda.
+  const [telefonoContacto, setTelefonoContacto] = useState(
+    draft?.telefonoContacto ??
+      (draft?.modoEdicion ? "" : String(authProfile?.telefono ?? ""))
+  );
+
+  const [nombreContacto, setNombreContacto] = useState(
+    draft?.nombreContacto ?? ""
+  );
+
+  // El trabajador de campo no cambia el contacto del dueño.
+  const pideContacto = draft?.modoEdicion !== "verificacion";
+  const [borrando, setBorrando] = useState(null);
 
   const suggestedName =
     `Meliponario de ${responsableNombre}`;
@@ -197,15 +218,27 @@ export default function RegisterStep1Screen({ navigation }) {
     }
   };
 
-  const removeImage = (index) => {
+  const removeImage = async (index) => {
     const foto = imagenes[index];
 
-    if (foto?.remoteId || foto?.ruta_storage) {
-      aviso(
-        "Imagen almacenada en Supabase",
-        "La eliminación de una fotografía remota requiere la función autorizada del backend. No se quitará solo del formulario."
-      );
-      return;
+    // Borrador: una foto ya subida se borra del servidor
+    // (eliminar_imagen_meliponario). En una solicitud de cambios o en la
+    // verificación solo se marca para retirarla cuando se apruebe.
+    if ((foto?.remoteId || foto?.ruta_storage) && !draft?.modoEdicion) {
+      if (borrando !== null) return;
+      setBorrando(index);
+
+      try {
+        await eliminarImagenRemota(foto);
+      } catch (error) {
+        aviso(
+          "No se pudo borrar la fotografía",
+          error?.message ?? "Intenta de nuevo."
+        );
+        return;
+      } finally {
+        setBorrando(null);
+      }
     }
 
     setImagenes((anteriores) =>
@@ -231,7 +264,14 @@ export default function RegisterStep1Screen({ navigation }) {
       return;
     }
 
-    if (imagenes.length < MIN_FOTOS) {
+    // En la verificación, si no se pudieron ver todas las fotos del
+    // servidor, cuentan también las que no se muestran.
+    const totalFotos = draft?.fotosIncompletas
+      ? Number(draft?.totalFotosServidor ?? 0) +
+        imagenes.filter((f) => !f?.remoteId).length
+      : imagenes.length;
+
+    if (totalFotos < MIN_FOTOS) {
       aviso(
         "Faltan fotografías",
         `Agrega al menos ${MIN_FOTOS} fotografías del meliponario ` +
@@ -240,7 +280,31 @@ export default function RegisterStep1Screen({ navigation }) {
       return;
     }
 
+    const telefono = telefonoContacto.trim();
+    const contacto = nombreContacto.trim();
+
+    if (pideContacto && !TELEFONO_VALIDO.test(telefono)) {
+      aviso(
+        "Teléfono de contacto",
+        "Escribe un teléfono de contacto de 7 a 30 caracteres " +
+        "(solo números, espacios, +, - y paréntesis). Es obligatorio " +
+        "para que tu meliponario aparezca en el mapa."
+      );
+      return;
+    }
+
+    if (pideContacto && contacto && (contacto.length < 3 || contacto.length > 180)) {
+      aviso(
+        "Nombre de contacto",
+        "El nombre de contacto debe tener de 3 a 180 caracteres, o déjalo vacío."
+      );
+      return;
+    }
+
     updateDraft({
+      ...(pideContacto
+        ? { telefonoContacto: telefono, nombreContacto: contacto }
+        : {}),
       nombre: nombre.trim(),
       descripcion: descripcion.trim(),
       imagenes,
@@ -258,7 +322,13 @@ export default function RegisterStep1Screen({ navigation }) {
     <RegisterLayout
       navigation={navigation}
       step={1}
-      title={draft?.modoEdicion === "aprobado" ? "Editar meliponario" : "Registrar meliponario"}
+      title={
+        draft?.modoEdicion === "verificacion"
+          ? "Verificar datos"
+          : draft?.modoEdicion === "aprobado"
+            ? "Solicitar cambios"
+            : "Registrar meliponario"
+      }
       subtitle="Información general"
     >
       <ScrollView
@@ -305,6 +375,45 @@ export default function RegisterStep1Screen({ navigation }) {
           </Text>
         </View>
 
+        {pideContacto && (
+          <>
+            <Text style={styles.label}>
+              Teléfono de contacto
+            </Text>
+
+            <TextInput
+              value={telefonoContacto}
+              onChangeText={setTelefonoContacto}
+              placeholder="Ej. 985 123 4567"
+              placeholderTextColor={COLORS.gray}
+              keyboardType="phone-pad"
+              maxLength={30}
+              style={styles.input}
+              accessibilityLabel="Teléfono de contacto"
+            />
+
+            <Text style={styles.label}>
+              Nombre del contacto (opcional)
+            </Text>
+
+            <TextInput
+              value={nombreContacto}
+              onChangeText={setNombreContacto}
+              placeholder={responsableNombre}
+              placeholderTextColor={COLORS.gray}
+              maxLength={180}
+              style={styles.input}
+              accessibilityLabel="Nombre del contacto"
+            />
+
+            <Text style={styles.helpText}>
+              Se mostrarán en el mapa público cuando tu meliponario esté
+              aprobado. Pueden ser tuyos, de una cooperativa o de quien
+              atiende. Si no escribes un nombre, se usará el del responsable.
+            </Text>
+          </>
+        )}
+
         <Text style={styles.label}>
           Descripción corta
         </Text>
@@ -347,9 +456,9 @@ export default function RegisterStep1Screen({ navigation }) {
                 accessibilityState={{ checked: activa }}
                 accessibilityLabel={opcion.label}
               >
-                <Ionicons
+                <Icono
                   name={opcion.icon}
-                  size={22}
+                  size={26}
                   color={
                     activa
                       ? COLORS.white
@@ -422,7 +531,11 @@ export default function RegisterStep1Screen({ navigation }) {
         {/* Una fila por foto: miniatura + descripción opcional. */}
         <View style={styles.photoList}>
           {imagenes.map((foto, index) => {
-            const remota = Boolean(foto?.remoteId || foto?.ruta_storage);
+            // En una solicitud de cambios también se puede cambiar la
+            // descripción de una foto ya publicada.
+            const remota =
+              Boolean(foto?.remoteId || foto?.ruta_storage) &&
+              !draft?.modoEdicion;
 
             return (
               <View key={`${index}-${foto?.uri}`} style={styles.photoRow}>
@@ -458,9 +571,10 @@ export default function RegisterStep1Screen({ navigation }) {
                 </View>
 
                 <TouchableOpacity
-                  style={styles.photoRemove}
+                  style={[styles.photoRemove, borrando === index && { opacity: 0.4 }]}
                   accessibilityLabel={`Quitar fotografía ${index + 1}`}
                   onPress={() => removeImage(index)}
+                  disabled={borrando !== null}
                   hitSlop={8}
                 >
                   <Ionicons name="trash-outline" size={20} color="#B42318" />

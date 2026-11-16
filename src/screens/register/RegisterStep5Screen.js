@@ -8,6 +8,7 @@ import {
   Platform,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from "react-native";
@@ -33,8 +34,13 @@ import {
 } from "../../config/fotos";
 
 import {
-  guardarEdicionAprobadoRequest,
+  enviarSolicitudCambioRequest,
+  hayCambios,
 } from "../../services/edicionAprobadosApi";
+
+import {
+  guardarVerificacionLocal,
+} from "../../services/fichaTecnicaApi";
 
 
 const C = {
@@ -117,9 +123,17 @@ export default function RegisterStep5Screen({
     draft.latitude != null &&
     draft.longitude != null;
 
-  // Edición de un meliponario ya aprobado: se guarda directo.
+  // Cambios a un meliponario ya aprobado: van como solicitud de cambios.
   const editandoAprobado =
     draft.modoEdicion === "aprobado";
+
+  // Verificación del trabajador en la visita: no se guarda aquí;
+  // regresa a la ficha técnica y se aplica al enviarla.
+  const verificando =
+    draft.modoEdicion === "verificacion";
+
+  const corrigio =
+    verificando && hayCambios({ ...draft, nombre: nombreFinal });
 
 
   /* =========================================
@@ -139,10 +153,27 @@ export default function RegisterStep5Screen({
       return;
     }
 
-    if (!editandoAprobado && !draft.autorizacionPublicacion) {
+    if (verificando) {
+      try {
+        await guardarVerificacionLocal(draft.asignacionId, {
+          estado: corrigio ? "con_correcciones" : "sin_cambios",
+          draft: { ...draft, nombre: nombreFinal },
+          fecha: new Date().toISOString(),
+        });
+      } catch (err) {
+        setError(err?.message ?? "No se pudo guardar la verificación.");
+        return;
+      }
+      const visita = draft.visita;
+      resetDraft();
+      navigation.popTo("FichaTecnica", { visita });
+      return;
+    }
+
+    if (!verificando && !String(draft.telefonoContacto ?? "").trim()) {
       setError(
-        "Para publicar tu meliponario debes autorizar que se muestren " +
-        "su ubicación exacta y tu teléfono de contacto."
+        "Falta el teléfono de contacto (paso 1). Es obligatorio para " +
+        "que tu meliponario aparezca en el mapa."
       );
       return;
     }
@@ -158,20 +189,19 @@ export default function RegisterStep5Screen({
       };
 
       if (editandoAprobado) {
-        await guardarEdicionAprobadoRequest(formulario, {
-          onPhotosProgress: (imagenes) => {
-            updateDraft({ imagenes });
-            setUploadedCount(
-              imagenes.filter((foto) => Boolean(foto?.remoteId)).length
-            );
-          },
+        await enviarSolicitudCambioRequest(formulario, {
+          onPhotosProgress: (subidas) => setUploadedCount(subidas),
         });
 
         const destino = draft.volverA || "MyMeliponarios";
 
+        // volverA «InspectionsMain» = la pidió un trabajador de campo.
         aviso(
-          "Cambios guardados",
-          "Los cambios del meliponario se aplicaron."
+          "Solicitud de cambios enviada",
+          (destino === "InspectionsMain"
+            ? "El coordinador de campo revisará los cambios."
+            : "Un trabajador de campo de tu zona revisará los cambios.") +
+          " Mientras tanto, el meliponario se sigue mostrando como estaba."
         );
 
         resetDraft();
@@ -238,13 +268,32 @@ export default function RegisterStep5Screen({
     <RegisterLayout
       navigation={navigation}
       step={4}
-      title={editandoAprobado ? "Editar meliponario" : "Registrar meliponario"}
-      subtitle={editandoAprobado ? "Confirmar cambios" : "Confirmar borrador"}
+      title={
+        verificando
+          ? "Verificar datos"
+          : editandoAprobado
+            ? "Solicitar cambios"
+            : "Registrar meliponario"
+      }
+      subtitle={
+        verificando
+          ? "Confirmar verificación"
+          : editandoAprobado
+            ? "Confirmar cambios"
+            : "Confirmar borrador"
+      }
     >
       <Text style={styles.intro}>
-        {editandoAprobado
+        {verificando
+          ? corrigio
+            ? "Hiciste correcciones. Se aplicarán al meliponario cuando " +
+              "envíes la ficha técnica."
+            : "No hiciste cambios: los datos quedarán como verificados " +
+              "y correctos."
+          : editandoAprobado
           ? "Revisa los cambios. Como el meliponario ya está aprobado, " +
-            "se aplicarán de inmediato."
+            "se enviarán como solicitud de cambios y se aplicarán " +
+            "cuando la aprueben."
           : "Revisa tus datos. Puedes guardarlos como borrador y " +
             "modificarlos antes de enviarlos a revisión."}
       </Text>
@@ -265,6 +314,20 @@ export default function RegisterStep5Screen({
           label="Responsable"
           value={draft.responsableNombre}
         />
+
+        {!verificando && (
+          <>
+            <Dato
+              label="Teléfono de contacto"
+              value={draft.telefonoContacto || "Sin teléfono"}
+            />
+
+            <Dato
+              label="Nombre de contacto"
+              value={draft.nombreContacto || draft.responsableNombre}
+            />
+          </>
+        )}
 
         <Dato
           label="Descripción"
@@ -380,69 +443,77 @@ export default function RegisterStep5Screen({
         />
 
         <Text style={styles.infoText}>
-          Las fotografías se subirán
-          directamente a Supabase Storage.
+          {verificando
+            ? "Las fotografías nuevas se suben al enviar la ficha técnica."
+            : editandoAprobado
+            ? "Las fotografías nuevas se guardan con la solicitud y " +
+              "solo se publican si aprueban los cambios."
+            : "Las fotografías se subirán directamente a Supabase Storage."}
 
           {"\n\n"}
 
-          Necesitas conexión a Internet.
-          El borrador no se enviará
-          automáticamente a revisión.
+          {verificando
+            ? "La verificación se guarda en este teléfono hasta que " +
+              "envíes la ficha."
+            : editandoAprobado
+            ? "Necesitas conexión a Internet. Al enviar, la solicitud " +
+              "pasa directo a revisión."
+            : "Necesitas conexión a Internet. El borrador no se enviará " +
+              "automáticamente a revisión."}
         </Text>
       </View>
 
-      {/* AUTORIZACIÓN DE PUBLICACIÓN (no aplica al editar un aprobado) */}
+      {/* PUBLICACIÓN: ya no hay autorización aparte. Se informa qué se
+          mostrará y cuándo (lo decide el backend con sus requisitos). */}
 
-      {!editandoAprobado && (
-      <TouchableOpacity
-        style={[
-          styles.consent,
-          draft.autorizacionPublicacion &&
-            styles.consentActive,
-        ]}
-        onPress={() => {
-          updateDraft({
-            autorizacionPublicacion:
-              !draft.autorizacionPublicacion,
-          });
-          setError("");
-        }}
-        accessibilityRole="checkbox"
-        accessibilityState={{
-          checked: Boolean(
-            draft.autorizacionPublicacion
-          ),
-        }}
-      >
-        <Ionicons
-          name={
-            draft.autorizacionPublicacion
-              ? "checkbox"
-              : "square-outline"
-          }
-          size={26}
-          color={C.green}
-        />
+      {!editandoAprobado && !verificando && (
+        <View style={styles.consent}>
+          <Ionicons name="globe-outline" size={24} color={C.green} />
 
-        <View style={styles.consentTextBox}>
-          <Text style={styles.consentTitle}>
-            Autorizo publicar mi meliponario
-          </Text>
+          <View style={styles.consentTextBox}>
+            <Text style={styles.consentTitle}>
+              Cuándo aparece en el mapa público
+            </Text>
 
-          <Text style={styles.consentText}>
-            Al ser aprobado, cualquier persona, con o
-            sin cuenta, podrá ver su ubicación exacta
-            en el mapa y mi número de teléfono de
-            contacto.
-          </Text>
+            <Text style={styles.consentText}>
+              Cuando se apruebe tu registro y la ficha técnica de la
+              visita, tu meliponario se publicará con su ubicación, su
+              teléfono y su nombre de contacto, como indican los términos
+              y el aviso de privacidad que aceptaste.
+            </Text>
+          </View>
         </View>
-      </TouchableOpacity>
+      )}
+
+      {editandoAprobado && !verificando && (
+        <View style={styles.card}>
+          <Text style={styles.section}>
+            Motivo del cambio (opcional)
+          </Text>
+
+          <TextInput
+            style={styles.motivoInput}
+            value={draft.motivoCambio ?? ""}
+            onChangeText={(texto) =>
+              updateDraft({ motivoCambio: texto })
+            }
+            placeholder="Ej. Agregué cajas nuevas y cambié las fotos."
+            placeholderTextColor={C.gray}
+            multiline
+            maxLength={500}
+            textAlignVertical="top"
+            accessibilityLabel="Motivo del cambio"
+          />
+        </View>
       )}
 
       {loading && fotos.length > 0 && (
         <Text style={styles.progressText}>
-          Fotografías confirmadas:{" "}
-          {uploadedCount} de {fotos.length}
+          Fotografías {editandoAprobado ? "nuevas subidas" : "confirmadas"}:{" "}
+          {uploadedCount} de{" "}
+          {editandoAprobado
+            ? fotos.filter((f) => !f?.remoteId).length
+            : fotos.length}
         </Text>
       )}
 
@@ -480,7 +551,13 @@ export default function RegisterStep5Screen({
           />
         ) : (
           <Ionicons
-            name="save-outline"
+            name={
+              verificando
+                ? "checkmark-done-outline"
+                : editandoAprobado
+                  ? "send-outline"
+                  : "save-outline"
+            }
             size={22}
             color={C.white}
           />
@@ -488,14 +565,18 @@ export default function RegisterStep5Screen({
 
         <Text style={styles.buttonText}>
           {loading
-            ? "Guardando en Supabase..."
-            : editandoAprobado
-              ? "Guardar cambios"
-              : "Guardar borrador"}
+            ? (editandoAprobado ? "Enviando solicitud..." : "Guardando en Supabase...")
+            : verificando
+              ? corrigio
+                ? "Guardar correcciones"
+                : "Los datos son correctos"
+              : editandoAprobado
+                ? "Enviar solicitud de cambios"
+                : "Guardar borrador"}
         </Text>
       </TouchableOpacity>
 
-      {!editandoAprobado && (
+      {!editandoAprobado && !verificando && (
         <Text style={styles.note}>
           Después podrás seleccionar
           «Enviar a revisión» desde
@@ -556,6 +637,16 @@ const styles = StyleSheet.create({
     backgroundColor: C.white,
     padding: 18,
     marginBottom: 14,
+  },
+
+  motivoInput: {
+    minHeight: 90,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: C.border,
+    padding: 12,
+    fontSize: 15,
+    color: C.dark,
   },
 
   section: {

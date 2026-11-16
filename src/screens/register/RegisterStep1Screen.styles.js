@@ -24,9 +24,9 @@ export const styles = StyleSheet.create({
   input: {
     minHeight: 56,
     borderRadius: 20,
-    backgroundColor: COLORS.white,
+    backgroundColor: "#F4F2EA",
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: "transparent",
     paddingHorizontal: 18,
     fontSize: 16,
     color: COLORS.text,
@@ -35,9 +35,9 @@ export const styles = StyleSheet.create({
   textArea: {
     minHeight: 140,
     borderRadius: 20,
-    backgroundColor: COLORS.white,
+    backgroundColor: "#F4F2EA",
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: "transparent",
     paddingHorizontal: 18,
     paddingVertical: 16,
     fontSize: 16,
@@ -98,11 +98,12 @@ export const styles = StyleSheet.create({
     gap: 14,
     minHeight: 64,
     borderRadius: 20,
-    borderWidth: 1,
+    borderWidth: 0,
     borderColor: COLORS.border,
     backgroundColor: COLORS.white,
     paddingHorizontal: 16,
     paddingVertical: 12,
+    boxShadow: "0px 4px 14px rgba(6, 73, 46, 0.10)",
   },
 
   ofertaCardActive: {
@@ -154,8 +155,9 @@ export const styles = StyleSheet.create({
     padding: 10,
     borderRadius: 18,
     backgroundColor: COLORS.white,
-    borderWidth: 1,
+    borderWidth: 0,
     borderColor: COLORS.border,
+    boxShadow: "0px 4px 14px rgba(6, 73, 46, 0.10)",
   },
 
   photoThumb: {
@@ -185,11 +187,11 @@ export const styles = StyleSheet.create({
     minHeight: 40,
     borderRadius: 10,
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: "transparent",
     paddingHorizontal: 10,
     fontSize: 14,
     color: COLORS.text,
-    backgroundColor: COLORS.cream,
+    backgroundColor: "#F4F2EA",
   },
 
   photoRemove: {
@@ -259,8 +261,9 @@ export const styles = StyleSheet.create({
     overflow: "hidden",
     position: "relative",
     backgroundColor: COLORS.white,
-    borderWidth: 1,
+    borderWidth: 0,
     borderColor: COLORS.border,
+    boxShadow: "0px 4px 14px rgba(6, 73, 46, 0.10)",
   },
 
   imagePreview: {

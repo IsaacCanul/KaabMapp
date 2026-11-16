@@ -12,7 +12,7 @@ import { supabase }
 import { MAX_FOTOS } from "../config/fotos";
 
 
-const BUCKET = "kaabmap-meliponarios";
+export const BUCKET = "kaabmap-meliponarios";
 
 
 /* =========================================
@@ -104,7 +104,7 @@ export async function obtenerImagenesRemotas(
    OBTENER BYTES DE LA FOTOGRAFÍA
 ========================================= */
 
-async function obtenerArrayBuffer(foto) {
+export async function obtenerArrayBuffer(foto) {
   if (!foto?.uri && !foto?.base64) {
     throw new Error(
       "La fotografía seleccionada no tiene URI ni datos binarios."
@@ -148,7 +148,7 @@ async function obtenerArrayBuffer(foto) {
    LEER RUTA DEVUELTA POR EL BACKEND
 ========================================= */
 
-function rutaDeReserva(reserva) {
+export function rutaDeReserva(reserva) {
   const obj =
     typeof reserva === "string"
       ? JSON.parse(reserva)
@@ -408,4 +408,32 @@ export async function subirFotosSeleccionadas(
   }
 
   return resultado;
+}
+
+/* =========================================
+   BORRAR UNA FOTOGRAFÍA DE UN BORRADOR
+   Primero el archivo (la política de Storage solo deja borrarlo
+   mientras existe su registro) y después el registro con
+   eliminar_imagen_meliponario (solo el dueño).
+========================================= */
+
+export async function eliminarImagenRemota(foto) {
+  const id = foto?.remoteId ?? foto?.id;
+  if (!id) return;
+
+  if (foto?.ruta_storage) {
+    const { error: storageError } = await supabase.storage
+      .from(BUCKET)
+      .remove([foto.ruta_storage]);
+
+    if (storageError) {
+      console.warn("No se borró el archivo de Storage:", storageError.message);
+    }
+  }
+
+  const { error } = await supabase.rpc("eliminar_imagen_meliponario", {
+    p_imagen_id: id,
+  });
+
+  if (error) throw error;
 }

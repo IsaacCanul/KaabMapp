@@ -67,12 +67,15 @@ const ICONO_USUARIO = L.divIcon({
   iconAnchor: [11, 11],
 });
 
-function ControlMapa({ mode, selected, centerOn, onSelect }) {
+function ControlMapa({ mode, selected, centerOn, onSelect, onMapPress }) {
   const map = useMap();
 
   useMapEvents({
     click(event) {
-      if (mode !== "registro") return;
+      if (mode !== "registro") {
+        onMapPress?.();
+        return;
+      }
 
       onSelect?.({
         latitude: event.latlng.lat,
@@ -94,7 +97,8 @@ function ControlMapa({ mode, selected, centerOn, onSelect }) {
       zoom,
       { animate: true, duration: 0.6 }
     );
-  }, [map, punto?.latitude, punto?.longitude, centerOn?.zoom]);
+    // centerOn.t permite volver a centrar en el mismo punto.
+  }, [map, punto?.latitude, punto?.longitude, centerOn?.zoom, centerOn?.t]);
 
   return null;
 }
@@ -109,6 +113,9 @@ export default function KaabMapMap({
   onSelect,
   onMarkerPress,
   onSelectMeliponario,
+  onMapPress,
+  controls = true,
+  scrollZoom = true,
 }) {
   // Compatibilidad con pantallas antiguas y las nuevas.
   const lista = Array.isArray(markers)
@@ -146,7 +153,8 @@ export default function KaabMapMap({
         center={initialCenter}
         zoom={Number(centerOn?.zoom) || (seleccion ? 14 : 8)}
         maxZoom={19}
-        scrollWheelZoom
+        scrollWheelZoom={scrollZoom}
+        zoomControl={controls}
         style={{
           width: "100%",
           height: "100%",
@@ -164,6 +172,7 @@ export default function KaabMapMap({
           selected={selected}
           centerOn={centerOn}
           onSelect={onSelect}
+          onMapPress={onMapPress}
         />
 
         {mode !== "registro" &&

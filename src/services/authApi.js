@@ -357,3 +357,21 @@ export async function logoutRequest() {
     throw error;
   }
 }
+
+/**
+ * Envía el correo para restablecer la contraseña.
+ * Por seguridad, Supabase responde igual exista o no la cuenta.
+ */
+export async function resetPasswordRequest(email) {
+  const correo = String(email ?? "").trim().toLowerCase();
+
+  const { error } = await supabase.auth.resetPasswordForEmail(correo);
+
+  if (error) {
+    throw new Error(
+      error.message?.toLowerCase().includes("rate limit")
+        ? "Ya pediste un correo hace poco. Espera unos minutos e inténtalo de nuevo."
+        : error.message || "No se pudo solicitar la recuperación."
+    );
+  }
+}

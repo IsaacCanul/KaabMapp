@@ -3,15 +3,25 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { supabase } from "../lib/supabase";
 import { getMisMeliponariosRequest } from "./meliponariosApi";
 import { getBandejaSolicitudesTerritorialesRequest } from "./territorialApi";
-import { getMisVisitasAsignadasRequest } from "./fichaTecnicaApi";
+import {
+  formatearFechaHora,
+  getMisVisitasAsignadasRequest,
+  getMisVisitasProgramadasRequest,
+} from "./fichaTecnicaApi";
+import {
+  getBandejaCambiosRequest,
+  getMisSolicitudesCambioRequest,
+} from "./edicionAprobadosApi";
 
 
 /* =====================================================
    NOTIFICACIONES DENTRO DE LA APP
 
    Se generan con los datos que ya existen en Supabase (estado de
-   cada solicitud, bandeja del trabajador, inspecciones pendientes).
-   Lo que el usuario ya leyó se guarda en el teléfono.
+   cada solicitud, bandeja del trabajador, meliponarios asignados,
+   visitas programadas). Lo que el usuario ya leyó se guarda en el
+   teléfono. Los avisos importantes (visita agendada) además llegan
+   como notificación push: ver services/pushNotifications.js.
 
    Cada notificación tiene un id estable que incluye el estado y el
    intento: si la solicitud cambia de estado, aparece una nueva.
@@ -81,7 +91,7 @@ function notificacionesDeRegistros(registros) {
         mensaje:
           m.visibilidad === "publico"
             ? `«${nombre(m)}» fue aprobado.`
-            : `«${nombre(m)}» fue aprobado. Toca «Publicar» en Mis registros para que todos lo vean en el mapa.`,
+            : `«${nombre(m)}» fue aprobado. El siguiente paso es la visita técnica; en Mis registros ves qué le falta para aparecer en el mapa.`,
         fecha: s?.fecha_resolucion,
         destino,
       });
@@ -125,9 +135,63 @@ function notificacionesDeRegistros(registros) {
 }
 
 
+/* RESULTADO DE MIS SOLICITUDES DE CAMBIOS (cliente y trabajador) */
+
+function notificacionesDeMisCambios(porMeliponario, destino) {
+  const lista = [];
+
+  for (const s of Object.values(porMeliponario ?? {})) {
+    if (s.estado === "aprobada") {
+      lista.push({
+        id: `cambio-aprobado:${s.solicitud_cambio_id}`,
+        tipo: "aprobada",
+        titulo: "Cambios aprobados",
+        mensaje: `Los cambios que pediste para «${nombre(s)}» ya se aplicaron.`,
+        fecha: s.fecha_resolucion,
+        destino,
+      });
+    } else if (s.estado === "rechazada") {
+      lista.push({
+        id: `cambio-rechazado:${s.solicitud_cambio_id}`,
+        tipo: "rechazada",
+        titulo: "Cambios no aprobados",
+        mensaje:
+          `Los cambios de «${nombre(s)}» no se aprobaron` +
+          (s.comentario_revisor ? `: «${s.comentario_revisor}»` : "."),
+        fecha: s.fecha_resolucion,
+        destino,
+      });
+    }
+  }
+
+  return lista;
+}
+
+
+/* VISITAS TÉCNICAS PROGRAMADAS (para el dueño) */
+
+function notificacionesDeVisitasProgramadas(visitas) {
+  const destino = { tab: "Mis registros", screen: "MyMeliponarios" };
+
+  return visitas
+    .filter((v) => v.fecha_visita && new Date(v.fecha_visita).getTime() > Date.now() - 864e5)
+    .map((v) => ({
+      // La fecha va en el id: si se reprograma, aparece un aviso nuevo.
+      id: `visita-programada:${v.meliponario_id}:${v.fecha_visita}`,
+      tipo: "inspeccion",
+      titulo: v.reprogramada ? "Visita técnica reprogramada" : "Visita técnica programada",
+      mensaje:
+        `Un trabajador de campo${v.trabajador_nombre ? ` (${v.trabajador_nombre})` : ""} ` +
+        `visitará «${nombre(v)}» el ${formatearFechaHora(v.fecha_visita)}.`,
+      fecha: v.fecha_agendado ?? v.fecha_visita,
+      destino,
+    }));
+}
+
+
 /* PARA EL TRABAJADOR DE CAMPO */
 
-function notificacionesDeTrabajador(bandeja, visitas, userId) {
+function notificacionesDeTrabajador(bandeja, visitas, cambios, userId) {
   const lista = [];
   const destino = {
     tab: "Mis inspecciones",
@@ -137,7 +201,7 @@ function notificacionesDeTrabajador(bandeja, visitas, userId) {
   const destinoVisitas = {
     tab: "Mis inspecciones",
     screen: "InspectionsMain",
-    params: { apartado: "visitas" },
+    params: { apartado: "asignados" },
   };
 
   for (const s of bandeja) {
@@ -164,18 +228,66 @@ function notificacionesDeTrabajador(bandeja, visitas, userId) {
     }
   }
 
-  // Visitas que el coordinador de campo asignó y aún no tienen encuesta.
+  // Clientes de su zona que piden cambiar un meliponario aprobado.
+  for (const c of cambios) {
+    lista.push({
+      id: `cambio-nuevo:${c.solicitud_cambio_id}`,
+      tipo: "nueva",
+      titulo: "Solicitud de cambios en tu zona",
+      mensaje: `Piden cambiar «${nombre(c)}» (${c.localidad_nombre || "sin localidad"}). Revisa y decide.`,
+      fecha: c.fecha_envio,
+      destino,
+    });
+  }
+
+  // Validación de la ficha técnica por el coordinador de campo.
+  for (const v of visitas) {
+    if (v.estado_ficha === "devuelta") {
+      lista.push({
+        id: `ficha-devuelta:${v.asignacion_id}:${v.fecha_inspeccion}`,
+        tipo: "correccion",
+        titulo: "Ficha técnica devuelta",
+        mensaje:
+          `El coordinador pidió corregir la ficha de «${nombre(v)}»` +
+          (v.comentario_coordinador ? `: «${v.comentario_coordinador}»` : "."),
+        fecha: v.fecha_inspeccion,
+        destino: destinoVisitas,
+      });
+    } else if (v.estado_ficha === "aprobada") {
+      lista.push({
+        id: `ficha-aprobada:${v.asignacion_id}`,
+        tipo: "aprobada",
+        titulo: "Ficha técnica aprobada",
+        mensaje: `El coordinador aprobó la ficha de «${nombre(v)}».`,
+        fecha: v.fecha_inspeccion,
+        destino: destinoVisitas,
+      });
+    }
+  }
+
+  // Meliponarios que el coordinador de campo asignó y aún no tienen ficha.
   for (const v of visitas) {
     if (v.ficha_id) continue;
 
     lista.push({
       id: `visita:${v.asignacion_id}`,
       tipo: "inspeccion",
-      titulo: "Nueva visita asignada",
-      mensaje: `El coordinador te asignó «${nombre(v)}» (${v.localidad_nombre || "sin localidad"}). Visítalo e inicia la encuesta.`,
+      titulo: "Nuevo meliponario asignado",
+      mensaje: `El coordinador te asignó «${nombre(v)}» (${v.localidad_nombre || "sin localidad"}). Agenda el día de la visita.`,
       fecha: v.fecha_asignacion,
       destino: destinoVisitas,
     });
+
+    if (v.fecha_visita) {
+      lista.push({
+        id: `visita-agendada:${v.asignacion_id}:${v.fecha_visita}`,
+        tipo: "inspeccion",
+        titulo: "Visita agendada",
+        mensaje: `Visitas «${nombre(v)}» el ${formatearFechaHora(v.fecha_visita)}. Ahí verifica los datos y llena el cuestionario técnico.`,
+        fecha: v.fecha_visita,
+        destino: destinoVisitas,
+      });
+    }
   }
 
   return lista;
@@ -215,18 +327,33 @@ export async function getNotificacionesRequest() {
   let lista;
 
   if ((await rolActual(user.id)) === FIELD_WORKER_ROLE_ID) {
-    const [bandeja, visitas] = await Promise.allSettled([
+    const [bandeja, visitas, cambios] = await Promise.allSettled([
       getBandejaSolicitudesTerritorialesRequest(),
       getMisVisitasAsignadasRequest(),
+      getBandejaCambiosRequest(),
     ]);
 
     lista = notificacionesDeTrabajador(
       bandeja.status === "fulfilled" && Array.isArray(bandeja.value) ? bandeja.value : [],
       visitas.status === "fulfilled" ? visitas.value.visitas : [],
+      cambios.status === "fulfilled" ? cambios.value : [],
       user.id
     );
   } else {
-    lista = notificacionesDeRegistros(await getMisMeliponariosRequest());
+    const [registros, misCambios, programadas] = await Promise.all([
+      getMisMeliponariosRequest(),
+      getMisSolicitudesCambioRequest().catch(() => ({})),
+      getMisVisitasProgramadasRequest().catch(() => []),
+    ]);
+
+    lista = [
+      ...notificacionesDeRegistros(registros),
+      ...notificacionesDeMisCambios(misCambios, {
+        tab: "Mis registros",
+        screen: "MyMeliponarios",
+      }),
+      ...notificacionesDeVisitasProgramadas(programadas),
+    ];
   }
 
   const leidas = await leerLeidas(user.id);

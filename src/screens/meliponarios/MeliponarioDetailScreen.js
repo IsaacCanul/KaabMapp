@@ -22,7 +22,11 @@ import {
 
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import PhotoViewer from "../../components/PhotoViewer";
-import { SafeAreaView } from "react-native-safe-area-context";
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
+import BeeIcon from "../../components/BeeIcons";
 import { useFocusEffect } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import PuntoVentaCard from "../../components/PuntoVentaCard";
@@ -109,9 +113,9 @@ function SpeciesCard({ item }) {
   return (
     <View style={styles.speciesCard}>
       <View style={styles.speciesIcon}>
-        <Ionicons
-          name="leaf-outline"
-          size={26}
+        <BeeIcon
+          name="abeja"
+          size={32}
           color={GREEN}
         />
       </View>
@@ -138,9 +142,9 @@ function SpeciesCard({ item }) {
 
         <View style={styles.countsRow}>
           <View style={styles.countBox}>
-            <Ionicons
-              name="cube-outline"
-              size={18}
+            <BeeIcon
+              name="caja"
+              size={20}
               color={GREEN}
             />
 
@@ -160,9 +164,9 @@ function SpeciesCard({ item }) {
           </View>
 
           <View style={styles.countBox}>
-            <Ionicons
-              name="home-outline"
-              size={18}
+            <BeeIcon
+              name="jobon"
+              size={20}
               color="#AC7910"
             />
 
@@ -191,6 +195,7 @@ export default function MeliponarioDetailScreen({
   navigation,
 }) {
   const { user } = useAuth();
+  const insets = useSafeAreaInsets();
 
   const initial = route?.params?.meliponario ?? null;
 
@@ -669,7 +674,7 @@ export default function MeliponarioDetailScreen({
   return (
     <SafeAreaView
       style={styles.screen}
-      edges={["top"]}
+      edges={[]}
     >
       <ScrollView
         showsVerticalScrollIndicator={false}
@@ -720,9 +725,9 @@ export default function MeliponarioDetailScreen({
             </ScrollView>
           ) : (
             <View style={styles.noPhoto}>
-              <Ionicons
-                name="leaf-outline"
-                size={67}
+              <BeeIcon
+                name="jobon"
+                size={80}
                 color={GREEN}
               />
 
@@ -737,12 +742,13 @@ export default function MeliponarioDetailScreen({
           )}
 
           <TouchableOpacity
-            style={[styles.roundIcon, styles.backIcon]}
+            style={[styles.roundIcon, styles.backIcon, { top: insets.top + 10 }]}
             onPress={regresar}
+            accessibilityLabel="Regresar"
           >
             <Ionicons
-              name="chevron-back"
-              size={25}
+              name="arrow-back"
+              size={22}
               color={GREEN}
             />
           </TouchableOpacity>
@@ -833,9 +839,9 @@ export default function MeliponarioDetailScreen({
 
             {especies.length > 0 && (
               <View style={styles.softBadge}>
-                <Ionicons
-                  name="leaf-outline"
-                  size={14}
+                <BeeIcon
+                  name="abeja"
+                  size={15}
                   color={GREEN}
                 />
 
@@ -923,9 +929,9 @@ export default function MeliponarioDetailScreen({
                   styles.serviceActive,
               ]}
             >
-              <Ionicons
-                name="water-outline"
-                size={19}
+              <BeeIcon
+                name="gota"
+                size={22}
                 color={GREEN}
               />
 
@@ -942,9 +948,9 @@ export default function MeliponarioDetailScreen({
                   styles.serviceActive,
               ]}
             >
-              <Ionicons
-                name="people-outline"
-                size={19}
+              <BeeIcon
+                name="visita"
+                size={22}
                 color={GREEN}
               />
 
@@ -970,7 +976,7 @@ export default function MeliponarioDetailScreen({
             </Text>
           ) : productos.length === 0 ? (
             <View style={styles.emptyBlock}>
-              <Ionicons name="cube-outline" size={26} color="#747A76" />
+              <BeeIcon name="frasco" size={30} color="#B07A00" />
               <Text style={styles.emptyBlockText}>
                 Todavía no hay productos registrados para este meliponario.
               </Text>
@@ -978,16 +984,19 @@ export default function MeliponarioDetailScreen({
           ) : productos.map((producto) => (
             <View
               key={producto.id}
-              style={{ flexDirection: "row", padding: 12, borderRadius: 14,
-                backgroundColor: "#FFFFFF", marginBottom: 9, alignItems: "center", gap: 11 }}
+              style={{ flexDirection: "row", padding: 10, borderRadius: 20,
+                backgroundColor: "#FFFFFF", marginBottom: 10, alignItems: "center", gap: 12,
+                boxShadow: "0px 4px 14px rgba(6, 73, 46, 0.10)" }}
             >
               {fotosProductos[String(producto.id)] ? (
                 <Image
                   source={{ uri: fotosProductos[String(producto.id)] }}
-                  style={{ width: 58, height: 58, borderRadius: 10 }}
+                  style={{ width: 58, height: 58, borderRadius: 14 }}
                 />
               ) : (
-                <Ionicons name="cube-outline" size={25} color={GREEN} />
+                <View style={{ width: 58, height: 58, borderRadius: 14, backgroundColor: "#FFF6DF", alignItems: "center", justifyContent: "center" }}>
+                  <BeeIcon name="frasco" size={28} color="#B07A00" />
+                </View>
               )}
               <View style={{ flex: 1 }}>
                 <Text style={{ color: GREEN, fontWeight: "800", fontSize: 15 }}>
@@ -1041,7 +1050,7 @@ export default function MeliponarioDetailScreen({
         </View>
       </ScrollView>
 
-      <View style={styles.actions}>
+      <View style={[styles.actions, { bottom: insets.bottom + 12 }]}>
         <TouchableOpacity
           style={[
             styles.actionOutline,

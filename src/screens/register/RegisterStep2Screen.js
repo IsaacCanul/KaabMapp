@@ -834,7 +834,13 @@ export default function RegisterStep2Screen({
     <RegisterLayout
       navigation={navigation}
       step={2}
-      title={draft?.modoEdicion === "aprobado" ? "Editar meliponario" : "Registrar meliponario"}
+      title={
+        draft?.modoEdicion === "verificacion"
+          ? "Verificar datos"
+          : draft?.modoEdicion === "aprobado"
+            ? "Solicitar cambios"
+            : "Registrar meliponario"
+      }
       subtitle="Ubicación"
     >
       <Text style={styles.intro}>

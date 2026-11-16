@@ -15,6 +15,14 @@ import {
   logoutRequest,
 } from "../services/authApi";
 
+import {
+  configurarNotificaciones,
+  quitarPushRequest,
+  registrarPushRequest,
+} from "../services/pushNotifications";
+
+configurarNotificaciones();
+
 
 const AuthContext =
   createContext(null);
@@ -169,6 +177,16 @@ export function AuthProvider({
 
 
   /*
+   * Notificaciones push: registrar este teléfono cuando hay sesión.
+   * Si no se puede (Expo Go, web, sin permiso), se sigue sin push.
+   */
+  useEffect(() => {
+    if (!user?.id) return;
+    registrarPushRequest();
+  }, [user?.id]);
+
+
+  /*
    * Login desde LoginScreen.
    */
   const login =
@@ -203,6 +221,7 @@ export function AuthProvider({
    */
   const logout =
     async () => {
+      await quitarPushRequest();
       await logoutRequest();
 
       setSession(null);

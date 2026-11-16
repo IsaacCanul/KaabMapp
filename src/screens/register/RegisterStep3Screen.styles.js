@@ -45,7 +45,7 @@ export const styles =
 
       borderRadius: 20,
 
-      borderWidth: 1,
+      borderWidth: 0,
 
       borderColor:
         COLORS.border,
@@ -53,7 +53,8 @@ export const styles =
       padding: 14,
 
       marginBottom: 14,
-    },
+    boxShadow: "0px 4px 14px rgba(6, 73, 46, 0.10)",
+  },
 
 
     speciesTop: {
@@ -341,7 +342,7 @@ export const styles =
       backgroundColor:
         COLORS.white,
 
-      borderWidth: 1,
+      borderWidth: 0,
 
       borderColor:
         COLORS.border,
@@ -351,7 +352,8 @@ export const styles =
       padding: 10,
 
       marginBottom: 10,
-    },
+    boxShadow: "0px 4px 14px rgba(6, 73, 46, 0.10)",
+  },
 
 
     catalogImage: {

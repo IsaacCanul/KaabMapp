@@ -1,27 +1,31 @@
 import React, { useState } from "react";
-import { ActivityIndicator, ScrollView, Text, TextInput, TouchableOpacity, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { useAuth } from "../../context/AuthContext";
+
+import { resetPasswordRequest } from "../../services/authApi";
 import { validateEmail } from "../../utils/validators";
 import { COLORS } from "../../theme/colors";
-import { authStyles as styles } from "./auth.styles";
+import AuthLayout from "../../components/AuthLayout";
+import FormInput from "../../components/FormInput";
+import PrimaryButton from "../../components/PrimaryButton";
 
 export default function ForgotPasswordScreen({ navigation }) {
-  const { forgotPassword } = useAuth();
   const [email, setEmail] = useState("");
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(false);
 
   const send = async () => {
-    const validationError = validateEmail(email);
-    if (validationError) return setError(validationError);
+    // validateEmail devuelve true cuando el correo es válido.
+    if (!validateEmail(email)) {
+      setMessage("");
+      return setError("Escribe un correo electrónico válido.");
+    }
 
     try {
       setLoading(true);
       setError("");
-      await forgotPassword(email);
+      await resetPasswordRequest(email);
       setMessage("Si el correo está registrado, recibirás las instrucciones del servidor.");
     } catch (err) {
       setError(err?.message || "No se pudo solicitar la recuperación.");
@@ -31,21 +35,69 @@ export default function ForgotPasswordScreen({ navigation }) {
   };
 
   return (
-    <SafeAreaView style={styles.screen} edges={["top", "bottom"]}>
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <TouchableOpacity style={styles.backButton} onPress={() => navigation.goBack()}>
-          <Ionicons name="chevron-back" size={23} color={COLORS.primaryDark} />
-        </TouchableOpacity>
-        <Text style={styles.title}>Recuperar contraseña</Text>
-        <Text style={styles.subtitle}>Escribe el correo asociado a tu cuenta.</Text>
-        <Text style={styles.label}>Correo electrónico</Text>
-        <TextInput style={styles.input} value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" placeholder="nombre@correo.com" placeholderTextColor={COLORS.gray} />
-        {message ? <View style={styles.infoBox}><Text style={styles.infoText}>{message}</Text></View> : null}
-        {error ? <View style={styles.errorBox}><Text style={styles.errorText}>{error}</Text></View> : null}
-        <TouchableOpacity style={[styles.primary, loading && styles.primaryDisabled]} onPress={send} disabled={loading}>
-          {loading ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.primaryText}>Enviar instrucciones</Text>}
-        </TouchableOpacity>
-      </ScrollView>
-    </SafeAreaView>
+    <AuthLayout
+      title="Recuperar contraseña"
+      subtitle="Escribe el correo de tu cuenta y te enviaremos las instrucciones."
+      onBack={() => navigation.goBack()}
+    >
+      <FormInput
+        label="Correo electrónico"
+        icon="mail-outline"
+        value={email}
+        onChangeText={(v) => {
+          setEmail(v);
+          setError("");
+        }}
+        autoCapitalize="none"
+        keyboardType="email-address"
+        placeholder="nombre@correo.com"
+        onSubmitEditing={send}
+      />
+
+      {message ? (
+        <View style={styles.info}>
+          <Ionicons name="mail-open-outline" size={20} color={COLORS.primary} />
+          <Text style={styles.infoText}>{message}</Text>
+        </View>
+      ) : null}
+
+      {error ? (
+        <View style={styles.error}>
+          <Ionicons name="alert-circle-outline" size={18} color="#B42318" />
+          <Text style={styles.errorText}>{error}</Text>
+        </View>
+      ) : null}
+
+      <PrimaryButton
+        title="Enviar instrucciones"
+        icon="send-outline"
+        loading={loading}
+        onPress={send}
+        style={{ marginTop: 8 }}
+      />
+    </AuthLayout>
   );
 }
+
+const styles = StyleSheet.create({
+  info: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    padding: 14,
+    borderRadius: 16,
+    backgroundColor: COLORS.primarySoft,
+    marginBottom: 12,
+  },
+  infoText: { flex: 1, color: COLORS.primaryDark, fontSize: 13, lineHeight: 19 },
+  error: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    padding: 12,
+    borderRadius: 14,
+    backgroundColor: "#FDECEC",
+    marginBottom: 12,
+  },
+  errorText: { flex: 1, color: "#B42318", fontSize: 13, lineHeight: 18 },
+});

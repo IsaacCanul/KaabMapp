@@ -15,6 +15,7 @@ import FormInput from "../../components/FormInput";
 import InfoBox from "../../components/InfoBox";
 import PrimaryButton from "../../components/PrimaryButton";
 import { COLORS } from "../../theme/colors";
+import ModernHeader from "../../components/ModernHeader";
 import {
   guardarProductoRequest,
   listarMeliponariosParaProductosRequest,
@@ -218,14 +219,15 @@ export default function ProductFormScreen({ navigation, route }) {
   const fotoVisible = foto?.uri ?? (!quitarFoto ? fotoExistente : null);
 
   return (
-    <SafeAreaView style={styles.screen} edges={["top"]}>
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <View style={styles.header}>
-          <TouchableOpacity accessibilityLabel="Volver" onPress={() => navigation.goBack()}>
-            <Ionicons name="chevron-back" size={24} color={COLORS.primaryDark} />
-          </TouchableOpacity>
-          <Text style={styles.title}>{existente ? "Editar producto" : "Agregar producto"}</Text>
-        </View>
+    <View style={styles.screen}>
+      <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+        <ModernHeader
+          eyebrow="MIS PRODUCTOS"
+          title={existente ? "Editar producto" : "Agregar producto"}
+          subtitle="Indica qué ofreces, en qué presentación y dónde se consigue."
+          onBack={() => navigation.goBack()}
+        />
+        <View style={styles.content}>
 
         <InfoBox>
           Catálogo de productos del meliponario. Esta versión guarda los cambios
@@ -390,33 +392,35 @@ export default function ProductFormScreen({ navigation, route }) {
         {!!error && <Text style={styles.error}>{error}</Text>}
         <PrimaryButton title={existente ? "Guardar cambios" : "Guardar producto"}
           loading={guardando} disabled={cargando || meliponarios.length === 0} onPress={guardar} />
+        </View>
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: COLORS.cream },
-  content: { padding: 18, paddingBottom: 36, maxWidth: 560, width: "100%", alignSelf: "center" },
+  scroll: { paddingBottom: 40 },
+  content: { padding: 20, paddingBottom: 36, maxWidth: 560, width: "100%", alignSelf: "center" },
   header: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 14 },
   title: { color: COLORS.primaryDark, fontSize: 24, fontWeight: "900", flex: 1 },
   label: { color: COLORS.primaryDark, fontSize: 15, fontWeight: "900", marginTop: 14, marginBottom: 9 },
   wrap: { flexDirection: "row", flexWrap: "wrap", gap: 7, marginBottom: 10 },
   photo: { minHeight: 128, borderWidth: 1.5, borderStyle: "dashed", borderColor: "#B9C8B9",
-    borderRadius: 16, alignItems: "center", justifyContent: "center", marginBottom: 14, overflow: "hidden" },
+    backgroundColor: "#F4F2EA", borderRadius: 20, alignItems: "center", justifyContent: "center", marginBottom: 14, overflow: "hidden" },
   preview: { width: "100%", height: 155, resizeMode: "contain" },
   photoText: { color: COLORS.primary, fontWeight: "800", marginTop: 7, marginBottom: 7 },
   removePhoto: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, marginBottom: 14 },
   removeText: { color: COLORS.error, fontWeight: "700" },
   help: { color: COLORS.gray, marginBottom: 12, lineHeight: 20 },
-  locationSection: { backgroundColor: COLORS.white, borderRadius: 18, padding: 15,
-    borderWidth: 1, borderColor: COLORS.border, marginTop: 12, marginBottom: 16 },
+  locationSection: { backgroundColor: COLORS.white, borderRadius: 22, padding: 16,
+    marginTop: 12, marginBottom: 16, boxShadow: "0px 4px 14px rgba(6, 73, 46, 0.10)" },
   locationHeader: { flexDirection: "row", alignItems: "center", gap: 9, marginBottom: 9 },
   locationHeading: { color: COLORS.primaryDark, fontWeight: "900", fontSize: 17, flex: 1 },
-  mapPicker: { width: "100%", height: 230, borderRadius: 13, overflow: "hidden",
-    borderWidth: 1, borderColor: COLORS.border, marginBottom: 10 },
+  mapPicker: { width: "100%", height: 230, borderRadius: 18, overflow: "hidden",
+    marginBottom: 10 },
   locationButton: { flexDirection: "row", alignItems: "center", justifyContent: "center",
-    borderWidth: 1, borderColor: COLORS.border, borderRadius: 12, paddingVertical: 11, gap: 8, marginBottom: 12 },
+    backgroundColor: COLORS.primarySoft, borderRadius: 22, paddingVertical: 12, gap: 8, marginBottom: 12 },
   locationButtonText: { color: COLORS.primary, fontWeight: "800", fontSize: 13 },
   locationStatus: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 12 },
   locationStatusText: { color: COLORS.primaryDark, fontSize: 12, flex: 1 },

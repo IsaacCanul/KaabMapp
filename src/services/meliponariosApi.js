@@ -231,6 +231,16 @@ export async function getMisMeliponariosRequest() {
       )
     );
 
+  // ¿Tiene ubicación GPS guardada? (requisito para publicar)
+  const { data: ubicaciones } = await supabase
+    .from("ubicaciones_meliponarios")
+    .select("meliponario_id")
+    .in("meliponario_id", records.map((item) => item.id));
+
+  const conUbicacion = new Set(
+    (ubicaciones ?? []).map((u) => String(u.meliponario_id))
+  );
+
   const enriched =
     records.map((item) => ({
       ...item,
@@ -244,6 +254,9 @@ export async function getMisMeliponariosRequest() {
         status.get(
           String(item.id)
         )?.estado ?? null,
+
+      tiene_ubicacion:
+        conUbicacion.has(String(item.id)),
     }));
 
   return enrichLocalidades(

@@ -1,6 +1,10 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import { supabase } from "../lib/supabase";
+import {
+  hayCambios,
+  prepararSolicitudCambioRequest,
+} from "./edicionAprobadosApi";
 
 
 /* =====================================================
@@ -206,33 +210,39 @@ function mensajeFaltaBackend(error) {
 }
 
 /**
- * Visitas que el coordinador de campo asignó al trabajador actual,
- * cada una con su ficha técnica si ya se envió.
+ * Meliponarios que el coordinador de campo asignó al trabajador actual,
+ * cada uno con su fecha de visita agendada y su ficha si ya se envió.
  * La lista viene de mis_visitas_tecnicas_asignadas (ya existe en el
- * backend); el estado de la ficha, de mis_fichas_tecnicas (propuesta).
+ * backend); la agenda (mi_agenda_visitas) y las fichas
+ * (mis_fichas_tecnicas) son propuestas.
  */
 export async function getMisVisitasAsignadasRequest() {
-  const [visitasRes, fichasRes] = await Promise.all([
+  const [visitasRes, fichasRes, agendaRes] = await Promise.all([
     supabase.rpc("mis_visitas_tecnicas_asignadas", {}),
     supabase.rpc("mis_fichas_tecnicas"),
+    supabase.rpc("mi_agenda_visitas"),
   ]);
 
   if (visitasRes.error) throw visitasRes.error;
 
-  const fichas = new Map(
-    (fichasRes.error ? [] : fichasRes.data ?? []).map((f) => [
-      String(f.asignacion_id),
-      f,
-    ])
-  );
+  const porAsignacion = (res, campo = "asignacion_id") =>
+    new Map((res.error ? [] : res.data ?? []).map((f) => [String(f[campo]), f]));
+
+  const fichas = porAsignacion(fichasRes);
+  const agenda = porAsignacion(agendaRes);
 
   const visitas = (Array.isArray(visitasRes.data) ? visitasRes.data : []).map(
     (v) => {
       const ficha = fichas.get(String(v.asignacion_id));
+      const cita = agenda.get(String(v.asignacion_id));
       return {
         ...v,
         ficha_id: ficha?.ficha_id ?? null,
         fecha_inspeccion: ficha?.fecha_inspeccion ?? null,
+        // Validación del coordinador: enviada | devuelta | aprobada.
+        estado_ficha: ficha ? ficha.estado ?? "enviada" : null,
+        comentario_coordinador: ficha?.comentario_coordinador ?? null,
+        fecha_visita: cita?.fecha_visita ?? null,
       };
     }
   );
@@ -241,8 +251,68 @@ export async function getMisVisitasAsignadasRequest() {
     visitas,
     // false = el backend aún no tiene la ficha técnica instalada.
     fichaDisponible: !fichasRes.error || !esFaltaBackend(fichasRes.error),
+    agendaDisponible: !agendaRes.error || !esFaltaBackend(agendaRes.error),
   };
 }
+
+
+/* =====================================================
+   AGENDA DE VISITAS
+   El trabajador elige día y hora; el backend avisa al dueño
+   (notificación en la app y push).
+===================================================== */
+
+export async function agendarVisitaRequest(asignacionId, fecha) {
+  const cuando = fecha instanceof Date ? fecha : new Date(fecha);
+
+  if (Number.isNaN(cuando.getTime())) throw new Error("Elige un día y una hora.");
+  if (cuando.getTime() < Date.now() - 5 * 60 * 1000) {
+    throw new Error("La visita no puede quedar en una fecha que ya pasó.");
+  }
+
+  const { error } = await supabase.rpc("agendar_visita_tecnica", {
+    p_asignacion_id: asignacionId,
+    p_fecha_visita: cuando.toISOString(),
+  });
+
+  if (error) {
+    if (esFaltaBackend(error)) {
+      throw new Error(
+        "Agendar visitas todavía no está disponible: el equipo de backend " +
+        "debe instalar la agenda de visitas."
+      );
+    }
+    throw error;
+  }
+}
+
+// Para el dueño: visitas técnicas programadas a sus meliponarios.
+export async function getMisVisitasProgramadasRequest() {
+  const { data, error } = await supabase.rpc("mis_visitas_programadas");
+
+  if (error) {
+    if (esFaltaBackend(error)) return [];
+    throw error;
+  }
+
+  return Array.isArray(data) ? data : [];
+}
+
+export function formatearFechaHora(valor) {
+  if (!valor) return "";
+  const d = new Date(valor);
+  if (Number.isNaN(d.getTime())) return "";
+
+  return d.toLocaleString("es-MX", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
 
 export async function obtenerFichaTecnicaRequest(asignacionId) {
   const { data, error } = await supabase.rpc("obtener_ficha_tecnica", {
@@ -259,23 +329,47 @@ export async function obtenerFichaTecnicaRequest(asignacionId) {
   };
 }
 
+/**
+ * Envía la ficha técnica.
+ * verificacion = { estado: "sin_cambios" | "con_correcciones", draft }
+ * Con correcciones, primero se preparan (datos y fotos nuevas) y la
+ * ficha las aplica al meliponario al guardarse.
+ */
 export async function guardarFichaTecnicaRequest(
   asignacionId,
   respuestas,
-  observaciones
+  observaciones,
+  verificacion,
+  { onPhotosProgress } = {}
 ) {
   const problema = validarFicha(respuestas);
   if (problema) throw new Error(problema);
+
+  if (!verificacion?.estado) {
+    throw new Error("Primero verifica los datos del meliponario.");
+  }
+
+  let solicitudCambioId = null;
+
+  if (verificacion.estado === "con_correcciones" && hayCambios(verificacion.draft)) {
+    solicitudCambioId = await prepararSolicitudCambioRequest(
+      verificacion.draft,
+      "Correcciones de la verificación en la visita técnica",
+      { onPhotosProgress }
+    );
+  }
 
   const { data, error } = await supabase.rpc("guardar_ficha_tecnica", {
     p_asignacion_id: asignacionId,
     p_respuestas: construirRespuestas(respuestas),
     p_observaciones: String(observaciones ?? "").trim() || null,
+    p_solicitud_cambio_id: solicitudCambioId,
   });
 
   if (error) throw mensajeFaltaBackend(error);
 
   await borrarBorradorFicha(asignacionId);
+  await borrarVerificacionLocal(asignacionId);
 
   return data;
 }
@@ -313,6 +407,45 @@ export async function guardarBorradorFicha(asignacionId, borrador) {
 export async function borrarBorradorFicha(asignacionId) {
   try {
     await AsyncStorage.removeItem(clave(asignacionId));
+  } catch {
+    // Nada que hacer.
+  }
+}
+
+
+/* =====================================================
+   VERIFICACIÓN DE DATOS (por visita, en el teléfono)
+   { estado: "sin_cambios" | "con_correcciones", draft, fecha }
+   Se aplica al enviar la ficha técnica y luego se borra.
+===================================================== */
+
+const claveVerificacion = (id) => `kaabmap:verificacion:visita:${id}`;
+
+export async function leerVerificacionLocal(asignacionId) {
+  try {
+    const valor = await AsyncStorage.getItem(claveVerificacion(asignacionId));
+    return valor ? JSON.parse(valor) : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function guardarVerificacionLocal(asignacionId, verificacion) {
+  if (!asignacionId) throw new Error("La verificación no tiene visita asignada.");
+
+  try {
+    await AsyncStorage.setItem(
+      claveVerificacion(asignacionId),
+      JSON.stringify(verificacion)
+    );
+  } catch {
+    throw new Error("No se pudo guardar la verificación en este teléfono.");
+  }
+}
+
+export async function borrarVerificacionLocal(asignacionId) {
+  try {
+    await AsyncStorage.removeItem(claveVerificacion(asignacionId));
   } catch {
     // Nada que hacer.
   }

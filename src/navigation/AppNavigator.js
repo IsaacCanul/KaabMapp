@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect } from "react";
 
 import * as Linking
   from "expo-linking";
@@ -20,6 +20,13 @@ import AuthStack
 import {
   navigationRef,
 } from "./navigationRef";
+
+import {
+  escucharToquesPush,
+} from "../services/pushNotifications";
+
+import BienvenidaLoginModal
+  from "../components/BienvenidaLoginModal";
 
 
 const Root =
@@ -57,6 +64,21 @@ const linking = {
 
 
 export default function AppNavigator() {
+  // Al tocar una notificación push, abrir la pestaña que indica.
+  useEffect(
+    () =>
+      escucharToquesPush((datos) => {
+        if (!navigationRef.isReady()) return;
+        navigationRef.navigate("MainApp", {
+          screen: datos.tab,
+          params: datos.screen
+            ? { screen: datos.screen, params: datos.params }
+            : undefined,
+        });
+      }),
+    []
+  );
+
   return (
     <NavigationContainer
       ref={
@@ -87,6 +109,9 @@ export default function AppNavigator() {
           }
         />
       </Root.Navigator>
+
+      {/* Invitación a iniciar sesión (una sola vez, sin cuenta). */}
+      <BienvenidaLoginModal />
     </NavigationContainer>
   );
 }

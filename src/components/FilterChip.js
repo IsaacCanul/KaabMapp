@@ -6,7 +6,7 @@ import { COLORS } from "../theme/colors";
 export default function FilterChip({ label, active = false, icon, onPress }) {
   return (
     <TouchableOpacity onPress={onPress} activeOpacity={0.8} style={[styles.chip, active && styles.active]}>
-      {icon ? <Ionicons name={icon} size={14} color={active ? COLORS.primary : COLORS.gray} style={styles.icon} /> : null}
+      {icon ? <Ionicons name={icon} size={14} color={active ? COLORS.white : COLORS.gray} style={styles.icon} /> : null}
       <Text style={[styles.text, active && styles.textActive]}>{label}</Text>
     </TouchableOpacity>
   );
@@ -14,19 +14,17 @@ export default function FilterChip({ label, active = false, icon, onPress }) {
 
 const styles = StyleSheet.create({
   chip: {
-    height: 36,
-    paddingHorizontal: 13,
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    backgroundColor: COLORS.white,
+    height: 38,
+    paddingHorizontal: 14,
+    borderRadius: 19,
+    backgroundColor: "#F4F2EA",
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     marginRight: 8,
   },
-  active: { backgroundColor: COLORS.primarySoft, borderColor: "#BFD8C4" },
-  text: { fontSize: 12, color: COLORS.text, fontWeight: "600" },
-  textActive: { color: COLORS.primary, fontWeight: "800" },
+  active: { backgroundColor: COLORS.primary },
+  text: { fontSize: 13, color: COLORS.text, fontWeight: "700" },
+  textActive: { color: COLORS.white, fontWeight: "900" },
   icon: { marginRight: 5 },
 });

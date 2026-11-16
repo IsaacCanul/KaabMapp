@@ -23,7 +23,13 @@
     "plugins": [
       "expo-secure-store",
       "expo-font",
-      "expo-status-bar"
+      "expo-status-bar",
+      [
+        "expo-notifications",
+        {
+          "color": "#075A3D"
+        }
+      ]
     ],
     "scheme": "kaabmap"
   }

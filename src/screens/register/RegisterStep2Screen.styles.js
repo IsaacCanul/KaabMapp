@@ -100,12 +100,12 @@ const styles =
       minHeight: 68,
 
       backgroundColor:
-        COLORS.white,
+        "#F4F2EA",
 
       borderWidth: 1,
 
       borderColor:
-        COLORS.border,
+        "transparent",
 
       borderRadius: 16,
 

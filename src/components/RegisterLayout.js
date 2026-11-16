@@ -1,4 +1,3 @@
-
 import React from "react";
 import {
   ScrollView,
@@ -6,35 +5,24 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 
-import AppLogo from "./AppLogo";
+import BeeIcon from "./BeeIcons";
 import { styles } from "./RegisterLayout.styles";
 
 const STEPS = [
-  {
-    number: 1,
-    route: "RegisterStep1",
-    label: "Información general",
-  },
-  {
-    number: 2,
-    route: "RegisterStep2",
-    label: "Ubicación",
-  },
-  {
-    number: 3,
-    route: "RegisterStep3",
-    label: "Especies y colmenas",
-  },
-  {
-    number: 4,
-    route: "RegisterStep5",
-    label: "Confirmación",
-  },
+  { number: 1, route: "RegisterStep1", label: "General", icon: "jobon" },
+  { number: 2, route: "RegisterStep2", label: "Ubicación", icon: "pin" },
+  { number: 3, route: "RegisterStep3", label: "Especies", icon: "abeja" },
+  { number: 4, route: "RegisterStep5", label: "Confirmar", icon: "panal" },
 ];
 
+/*
+ * Marco de los pasos del registro de meliponarios.
+ * - title: el trámite (Registrar meliponario, Verificar datos...).
+ * - subtitle: el nombre del paso actual; se muestra en grande.
+ */
 export default function RegisterLayout({
   navigation,
   step = 1,
@@ -42,160 +30,117 @@ export default function RegisterLayout({
   subtitle = "",
   children,
 }) {
-  const currentStep = Math.min(
-    4,
-    Math.max(1, Number(step) || 1)
-  );
+  const insets = useSafeAreaInsets();
+
+  const currentStep = Math.min(4, Math.max(1, Number(step) || 1));
 
   const handleStepPress = (targetStep) => {
-    if (targetStep >= currentStep) {
-      return;
-    }
+    if (targetStep >= currentStep) return;
 
-    const target = STEPS.find(
-      (item) => item.number === targetStep
-    );
-
-    if (target) {
-      navigation.navigate(target.route);
-    }
+    const target = STEPS.find((item) => item.number === targetStep);
+    if (target) navigation.navigate(target.route);
   };
 
   return (
-    <SafeAreaView
-      style={styles.screen}
-      edges={["top", "left", "right"]}
-    >
-      <View style={styles.container}>
-        <View style={styles.header}>
+    <View style={styles.screen}>
+      {/* CABECERA VERDE */}
+
+      <View style={[styles.hero, { paddingTop: insets.top + 10 }]}>
+        <View style={styles.heroTop}>
           <TouchableOpacity
             style={styles.backButton}
             onPress={() => navigation.goBack()}
             activeOpacity={0.8}
+            accessibilityRole="button"
             accessibilityLabel="Volver"
           >
-            <Ionicons
-              name="chevron-back"
-              size={28}
-              color="#075A3D"
-            />
+            <Ionicons name="arrow-back" size={21} color="white" />
           </TouchableOpacity>
 
-          <View style={styles.logoContainer}>
-            <AppLogo compact />
+          <View style={styles.stepPill}>
+            <Text style={styles.stepPillText}>
+              Paso {currentStep} de 4
+            </Text>
           </View>
-
-          <View style={styles.headerSpacer} />
         </View>
 
-        <View style={styles.progressSection}>
-          <View style={styles.stepsRow}>
-            {STEPS.map((item, index) => {
-              const isCurrent =
-                item.number === currentStep;
+        <Text style={styles.eyebrow}>{title}</Text>
+        <Text style={styles.title}>
+          {subtitle || STEPS[currentStep - 1].label}
+        </Text>
 
-              const isCompleted =
-                item.number < currentStep;
+        {/* AVANCE */}
 
-              const isFuture =
-                item.number > currentStep;
+        <View style={styles.stepsRow}>
+          {STEPS.map((item) => {
+            const isCurrent = item.number === currentStep;
+            const isCompleted = item.number < currentStep;
 
-              return (
-                <React.Fragment key={item.route}>
-                  <TouchableOpacity
-                    disabled={!isCompleted}
-                    onPress={() =>
-                      handleStepPress(item.number)
-                    }
-                    activeOpacity={
-                      isCompleted ? 0.7 : 1
-                    }
-                    accessibilityRole="button"
-                    accessibilityLabel={
-                      `Ir al paso ${item.number}: ${item.label}`
-                    }
-                    accessibilityState={{
-                      disabled: !isCompleted,
-                      selected: isCurrent,
-                    }}
+            return (
+              <TouchableOpacity
+                key={item.route}
+                style={styles.step}
+                disabled={!isCompleted}
+                onPress={() => handleStepPress(item.number)}
+                activeOpacity={isCompleted ? 0.7 : 1}
+                accessibilityRole="button"
+                accessibilityLabel={`Ir al paso ${item.number}: ${item.label}`}
+                accessibilityState={{
+                  disabled: !isCompleted,
+                  selected: isCurrent,
+                }}
+              >
+                <View
+                  style={[
+                    styles.bar,
+                    (isCompleted || isCurrent) && styles.barDone,
+                  ]}
+                />
+
+                <View style={styles.stepInfo}>
+                  <View
                     style={[
-                      styles.stepCircle,
-                      isCompleted &&
-                        styles.stepCompleted,
-                      isCurrent &&
-                        styles.stepCurrent,
-                      isFuture &&
-                        styles.stepFuture,
+                      styles.stepIcon,
+                      isCompleted && styles.stepIconDone,
+                      isCurrent && styles.stepIconCurrent,
                     ]}
                   >
                     {isCompleted ? (
-                      <Ionicons
-                        name="checkmark"
-                        size={20}
-                        color="#FFFFFF"
-                      />
+                      <Ionicons name="checkmark" size={13} color="#06492E" />
                     ) : (
-                      <Text
-                        style={[
-                          styles.stepNumber,
-                          isCurrent &&
-                            styles.stepNumberCurrent,
-                          isFuture &&
-                            styles.stepNumberFuture,
-                        ]}
-                      >
-                        {item.number}
-                      </Text>
+                      <BeeIcon
+                        name={item.icon}
+                        size={13}
+                        color={isCurrent ? "#06492E" : "#FFFFFFAA"}
+                      />
                     )}
-                  </TouchableOpacity>
-
-                  {index < STEPS.length - 1 && (
-                    <View
-                      style={[
-                        styles.stepLine,
-                        isCompleted &&
-                          styles.stepLineCompleted,
-                      ]}
-                    />
-                  )}
-                </React.Fragment>
-              );
-            })}
-          </View>
-
-          <View style={styles.stepInformation}>
-            <Text style={styles.stepLabel}>
-              Paso {currentStep} de 4
-            </Text>
-
-            <Text style={styles.stepHint}>
-              Puedes tocar un paso anterior
-              para volver rápidamente.
-            </Text>
-          </View>
+                  </View>
+                  <Text
+                    style={[
+                      styles.stepLabel,
+                      (isCompleted || isCurrent) && styles.stepLabelOn,
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {item.label}
+                  </Text>
+                </View>
+              </TouchableOpacity>
+            );
+          })}
         </View>
-
-        <ScrollView
-          style={styles.scroll}
-          contentContainerStyle={styles.scrollContent}
-          showsVerticalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
-        >
-          <Text style={styles.title}>
-            {title}
-          </Text>
-
-          {Boolean(subtitle) && (
-            <Text style={styles.subtitle}>
-              {subtitle}
-            </Text>
-          )}
-
-          <View style={styles.children}>
-            {children}
-          </View>
-        </ScrollView>
       </View>
-    </SafeAreaView>
+
+      {/* CONTENIDO */}
+
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+      >
+        <View style={styles.children}>{children}</View>
+      </ScrollView>
+    </View>
   );
 }

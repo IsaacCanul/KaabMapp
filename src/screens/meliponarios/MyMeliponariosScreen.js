@@ -10,16 +10,17 @@ import {
   ActivityIndicator,
   Alert,
   Image,
+  Modal,
   Platform,
   RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from "react-native";
 
-import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 
@@ -41,11 +42,13 @@ import {
 } from "../../services/borradoresMeliponarioApi";
 
 import {
-  configurarPublicacionRequest,
+  guardarContactoRequest,
 } from "../../services/backend/formularioApi";
 
 import {
   abrirAprobadoComoClienteRequest,
+  cambioEnRevision,
+  getMisSolicitudesCambioRequest,
 } from "../../services/edicionAprobadosApi";
 
 import {
@@ -53,8 +56,16 @@ import {
 } from "../../services/meliponarioPhotos";
 
 import {
+  formatearFechaHora,
+  getMisVisitasProgramadasRequest,
+} from "../../services/fichaTecnicaApi";
+
+import {
   migrarFotosAnteriores,
 } from "../../services/migrarFotosAnteriores";
+
+import ModernHeader from "../../components/ModernHeader";
+import BeeIcon, { HexDot } from "../../components/BeeIcons";
 
 const C = {
   cream: "#FCFAF2",
@@ -66,7 +77,133 @@ const C = {
   gray: "#747A76",
   border: "#E6E1D5",
   red: "#BE332B",
+  honey: "#C98F00",
 };
+
+/* Requisitos para aparecer en el mapa público (flujo del backend):
+   registro aprobado, ficha técnica aprobada y meliponario activo,
+   teléfono de contacto y ubicación GPS. Ya no hay autorización aparte. */
+function RequisitosPublicacion({ item, aprobado, onAgregarContacto }) {
+  if (item.visibilidad === "publico") {
+    return (
+      <View style={styles.publicado}>
+        <View style={styles.publicadoIcon}>
+          <Ionicons name="globe" size={18} color="white" />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.publicadoTitle}>Publicado en el mapa</Text>
+          <Text style={styles.publicadoText}>
+            Cualquier persona puede encontrarlo en KaabMap.
+          </Text>
+        </View>
+      </View>
+    );
+  }
+
+  const requisitos = [
+    ["Registro aprobado", aprobado],
+    ["Visita técnica aprobada y meliponario activo", item.estado_operativo === "activo"],
+    ["Teléfono de contacto", Boolean(String(item.telefono_contacto_publico ?? "").trim())],
+    ["Ubicación GPS", Boolean(item.tiene_ubicacion)],
+  ];
+
+  const listos = requisitos.filter(([, ok]) => ok).length;
+  const faltaTelefono = !requisitos[2][1];
+
+  return (
+    <View style={styles.requisitos}>
+      <View style={styles.requisitosHead}>
+        <Text style={styles.requisitosTitle}>Para aparecer en el mapa</Text>
+        <Text style={styles.requisitosCount}>
+          {listos}/{requisitos.length}
+        </Text>
+      </View>
+
+      <View style={styles.progress}>
+        <View
+          style={[
+            styles.progressFill,
+            { width: `${(listos / requisitos.length) * 100}%` },
+          ]}
+        />
+      </View>
+
+      {requisitos.map(([texto, ok]) => (
+        <View key={texto} style={styles.requisito}>
+          <View style={[styles.check, ok && styles.checkOk]}>
+            {ok ? (
+              <Ionicons name="checkmark" size={13} color="white" />
+            ) : null}
+          </View>
+          <Text style={[styles.requisitoText, ok && styles.requisitoOk]}>
+            {texto}
+          </Text>
+        </View>
+      ))}
+
+      {faltaTelefono && (
+        <TouchableOpacity
+          onPress={onAgregarContacto}
+          accessibilityRole="button"
+          style={styles.requisitoButton}
+        >
+          <Ionicons name="call-outline" size={16} color={C.green} />
+          <Text style={styles.requisitoButtonText}>
+            Agregar teléfono de contacto
+          </Text>
+        </TouchableOpacity>
+      )}
+    </View>
+  );
+}
+
+
+/* Estado de la última solicitud de cambios de un aprobado. */
+function EstadoCambios({ solicitud }) {
+  if (!solicitud) return null;
+
+  const fecha = (f) =>
+    f ? new Date(f).toLocaleDateString("es-MX", { day: "numeric", month: "short" }) : "";
+
+  let icono = "time-outline";
+  let color = "#926000";
+  let fondo = "#FFF6DF";
+  let texto = `Cambios en revisión desde el ${fecha(solicitud.fecha_envio ?? solicitud.fecha_solicitud)}. Tu meliponario se sigue mostrando como estaba.`;
+
+  if (solicitud.estado === "aprobada") {
+    icono = "checkmark-circle-outline";
+    color = "#257849";
+    fondo = "#E5F3DF";
+    texto = `Tus últimos cambios se aprobaron el ${fecha(solicitud.fecha_resolucion)}.`;
+  } else if (solicitud.estado === "rechazada") {
+    icono = "close-circle-outline";
+    color = C.red;
+    fondo = "#FFF0F0";
+    texto =
+      `Tus últimos cambios no se aprobaron` +
+      (solicitud.comentario_revisor ? `: «${solicitud.comentario_revisor}»` : ".") +
+      " Puedes enviar una nueva solicitud.";
+  } else if (solicitud.estado !== "pendiente" && solicitud.estado !== "en_revision") {
+    return null;
+  }
+
+  return (
+    <View
+      style={{
+        flexDirection: "row",
+        gap: 8,
+        alignItems: "flex-start",
+        backgroundColor: fondo,
+        borderRadius: 12,
+        padding: 10,
+        marginTop: 10,
+      }}
+    >
+      <Ionicons name={icono} size={18} color={color} />
+      <Text style={{ flex: 1, fontSize: 13, lineHeight: 18, color }}>{texto}</Text>
+    </View>
+  );
+}
 
 function mostrarAviso(titulo, mensaje) {
   if (Platform.OS === "web") {
@@ -206,6 +343,7 @@ function Action({
   onPress,
   primary = false,
   disabled = false,
+  wide = false,
 }) {
   return (
     <TouchableOpacity
@@ -215,13 +353,14 @@ function Action({
       accessibilityRole="button"
       style={[
         styles.action,
+        wide && styles.actionWide,
         primary && styles.primaryAction,
         disabled && styles.disabled,
       ]}
     >
       <Ionicons
         name={icon}
-        size={18}
+        size={17}
         color={primary ? C.white : C.green}
       />
 
@@ -230,6 +369,7 @@ function Action({
           styles.actionLabel,
           primary && styles.primaryActionLabel,
         ]}
+        numberOfLines={1}
       >
         {title}
       </Text>
@@ -257,6 +397,10 @@ export default function MyMeliponariosScreen({
   const [registros, setRegistros] = useState([]);
   const [portadas, setPortadas] = useState({});
   const [fotosAntiguas, setFotosAntiguas] = useState({});
+  // Última solicitud de cambios de cada meliponario aprobado.
+  const [cambios, setCambios] = useState({});
+  // Visita técnica programada de cada meliponario (si hay).
+  const [visitas, setVisitas] = useState({});
   const [filtro, setFiltro] = useState("todos");
   const [cargando, setCargando] = useState(true);
   const [ocupado, setOcupado] = useState(null);
@@ -293,6 +437,22 @@ export default function MyMeliponariosScreen({
           if (!activo) return;
 
           setRegistros(lista);
+
+          // Si falla, las tarjetas se muestran sin ese estado.
+          getMisSolicitudesCambioRequest()
+            .then((porId) => activo && setCambios(porId))
+            .catch(() => {});
+
+          getMisVisitasProgramadasRequest()
+            .then((lista) => {
+              if (!activo) return;
+              const porId = {};
+              for (const v of lista) {
+                if (v.fecha_visita) porId[String(v.meliponario_id)] = v;
+              }
+              setVisitas(porId);
+            })
+            .catch(() => {});
 
           const fotosPorRegistro =
             await Promise.all(
@@ -473,10 +633,11 @@ export default function MyMeliponariosScreen({
           detalle.autorizacion_ubicacion_exacta
         ),
 
-        autorizacionPublicacion: Boolean(
-          detalle.autorizacion_ubicacion_exacta &&
-          detalle.autorizacion_contacto_publico
-        ),
+        telefonoContacto:
+          detalle.telefono_contacto_publico ?? "",
+
+        nombreContacto:
+          detalle.nombre_contacto_publico ?? "",
 
         ofreceVentaMiel: Boolean(
           detalle.ofrece_venta_miel
@@ -604,9 +765,10 @@ export default function MyMeliponariosScreen({
   };
 
   /* ===================================
-     EDITAR UN MELIPONARIO APROBADO
-     Abre el mismo formulario del registro; al guardar, el
-     cambio se aplica directo (sin nueva revisión).
+     SOLICITAR CAMBIOS A UN MELIPONARIO APROBADO
+     Abre el mismo formulario del registro; al final se envía
+     una solicitud de cambios que revisa un trabajador de campo.
+     El meliponario no cambia hasta que se aprueba.
   =================================== */
 
   const editarAprobado = async (item) => {
@@ -643,40 +805,42 @@ export default function MyMeliponariosScreen({
   };
 
   /* ===================================
-     PUBLICAR UN MELIPONARIO APROBADO
+     CONTACTO PÚBLICO DE UN APROBADO SIN TELÉFONO
+     (el teléfono es obligatorio para publicar)
   =================================== */
 
-  const publicar = async (item) => {
-    if (ocupado !== null) return;
+  const [contacto, setContacto] = useState(null);
 
-    const acepto = await confirmar(
-      "Publicar meliponario",
-      `Al publicar «${item.nombre}», cualquier persona, con o sin ` +
-        "cuenta, podrá ver su ubicación exacta en el mapa y tu " +
-        "número de teléfono de contacto. ¿Lo autorizas?"
-    );
+  const guardarContacto = async () => {
+    const telefono = String(contacto?.telefono ?? "").trim();
+    const nombre = String(contacto?.nombre ?? "").trim();
 
-    if (!acepto) return;
+    if (!/^[0-9+()\-\s]{7,30}$/.test(telefono)) {
+      setContacto((c) => ({ ...c, error: "Escribe un teléfono de 7 a 30 caracteres." }));
+      return;
+    }
 
-    setOcupado(item.id);
+    if (nombre && (nombre.length < 3 || nombre.length > 180)) {
+      setContacto((c) => ({ ...c, error: "El nombre debe tener de 3 a 180 caracteres, o déjalo vacío." }));
+      return;
+    }
+
+    setContacto((c) => ({ ...c, guardando: true, error: "" }));
 
     try {
-      await configurarPublicacionRequest(item.id, true);
-
+      await guardarContactoRequest(contacto.item.id, { telefono, nombre });
+      setContacto(null);
       mostrarAviso(
-        "Meliponario publicado",
-        "Ya aparece en el inicio y en el mapa para todas las personas."
+        "Contacto guardado",
+        "Cuando tu meliponario cumpla los demás requisitos aparecerá en el mapa."
       );
-
       recargar();
     } catch (err) {
-      mostrarAviso(
-        "No se pudo publicar",
-        err?.message ??
-          "Error al publicar el meliponario."
-      );
-    } finally {
-      setOcupado(null);
+      setContacto((c) => ({
+        ...c,
+        guardando: false,
+        error: err?.message ?? "No se pudo guardar el contacto.",
+      }));
     }
   };
 
@@ -723,268 +887,372 @@ export default function MyMeliponariosScreen({
      PANTALLA
   =================================== */
 
+  const conteos = registros.reduce(
+    (acc, item) => {
+      const grupo = presentacionEstado(item).grupo;
+      acc[grupo] = (acc[grupo] ?? 0) + 1;
+      return acc;
+    },
+    { todos: registros.length }
+  );
+
+  const nuevoRegistro = () => {
+    resetDraft();
+    navigation.navigate("RegisterStep1");
+  };
+
   return (
-    <SafeAreaView
-      edges={["top"]}
-      style={styles.screen}
-    >
+    <View style={styles.screen}>
       <ScrollView
         contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
-            refreshing={cargando}
+            refreshing={cargando && registros.length > 0}
             onRefresh={recargar}
             tintColor={C.green}
           />
         }
       >
-        <Text style={styles.title}>
-          Mis meliponarios
-        </Text>
+        <ModernHeader
+          eyebrow="MIS REGISTROS"
+          title="Mis meliponarios"
+          subtitle="Guarda borradores y envíalos a revisión cuando estén listos."
+          actions={[{ icon: "refresh", label: "Actualizar", onPress: recargar }]}
+          overlap
+        />
 
-        <Text style={styles.subtitle}>
-          Guarda y modifica borradores.
-          Cuando estén listos, envíalos a revisión.
-        </Text>
+        {/* PESTAÑAS FLOTANTES CON CONTEOS */}
 
-        <View style={styles.filters}>
+        <View style={styles.tabs}>
           {[
             ["todos", "Todos"],
             ["borradores", "Borradores"],
             ["pendientes", "Pendientes"],
             ["aprobados", "Aprobados"],
-          ].map(([value, label]) => (
-            <TouchableOpacity
-              key={value}
-              onPress={() => setFiltro(value)}
-              style={[
-                styles.filter,
-                filtro === value &&
-                  styles.filterActive,
-              ]}
-            >
-              <Text
-                style={[
-                  styles.filterText,
-                  filtro === value &&
-                    styles.filterTextActive,
-                ]}
+          ].map(([value, label]) => {
+            const activo = filtro === value;
+            return (
+              <TouchableOpacity
+                key={value}
+                onPress={() => setFiltro(value)}
+                style={[styles.tab, activo && styles.tabActive]}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: activo }}
               >
-                {label}
-              </Text>
-            </TouchableOpacity>
-          ))}
+                <Text style={[styles.tabCount, activo && styles.tabTextActive]}>
+                  {conteos[value] ?? 0}
+                </Text>
+                <Text
+                  style={[styles.tabText, activo && styles.tabTextActive]}
+                  numberOfLines={1}
+                >
+                  {label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
         </View>
 
-        {cargando && registros.length === 0 && (
-          <ActivityIndicator
-            color={C.green}
-            size="large"
-            style={{ marginVertical: 28 }}
-          />
-        )}
+        <View style={styles.inner}>
+          {/* REGISTRAR NUEVO */}
 
-        {!!error && (
-          <Text style={styles.error}>
-            {error}
-          </Text>
-        )}
+          <TouchableOpacity
+            style={[styles.newCard, ocupado !== null && styles.disabled]}
+            onPress={nuevoRegistro}
+            disabled={ocupado !== null}
+            accessibilityRole="button"
+            activeOpacity={0.88}
+          >
+            <View style={styles.newIcon}>
+              <BeeIcon name="jobon" size={34} color={C.honey} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.newTitle}>Registrar meliponario</Text>
+              <Text style={styles.newText}>
+                Agrega tus jobones o cajas, especies y fotos.
+              </Text>
+            </View>
+            <View style={styles.newPlus}>
+              <Ionicons name="add" size={24} color="white" />
+            </View>
+          </TouchableOpacity>
 
-        {!cargando &&
-          !error &&
-          visibles.length === 0 && (
+          {cargando && registros.length === 0 && (
+            <ActivityIndicator
+              color={C.green}
+              size="large"
+              style={{ marginVertical: 28 }}
+            />
+          )}
+
+          {!!error && (
+            <View style={styles.error}>
+              <Ionicons name="alert-circle-outline" size={18} color={C.red} />
+              <Text style={styles.errorText}>{error}</Text>
+            </View>
+          )}
+
+          {!cargando && !error && visibles.length === 0 && (
             <View style={styles.emptyBox}>
-              <Ionicons
-                name="leaf-outline"
-                color={C.green}
-                size={40}
-              />
-
+              <View style={styles.emptyIcon}>
+                <BeeIcon name="abeja" size={38} color={C.green} />
+              </View>
+              <Text style={styles.emptyTitle}>
+                {registros.length ? "Nada en esta categoría" : "Aún no tienes registros"}
+              </Text>
               <Text style={styles.emptyText}>
-                No hay meliponarios en esta categoría.
+                {registros.length
+                  ? "Prueba con otra pestaña."
+                  : "Registra tu primer meliponario con el botón de arriba."}
               </Text>
             </View>
           )}
 
-        {visibles.map((item) => {
-          const estado = presentacionEstado(item);
-          const puedeEditar = editable(item);
-          const portada = portadas[String(item.id)];
+          {visibles.map((item) => {
+            const estado = presentacionEstado(item);
+            const puedeEditar = editable(item);
+            const portada = portadas[String(item.id)];
+            const aprobado = estadoSolicitud(item) === "aprobada";
+            const visita = visitas[String(item.id)];
+            const enCambios = cambioEnRevision(cambios[String(item.id)]);
 
-          return (
-            <View
-              key={String(item.id)}
-              style={styles.card}
-            >
-              <View style={styles.cover}>
-                {portada ? (
-                  <Image
-                    source={{ uri: portada }}
-                    style={styles.coverImage}
-                    resizeMode="cover"
-                  />
-                ) : (
-                  <Ionicons
-                    name="leaf-outline"
-                    size={50}
-                    color={C.green}
-                  />
-                )}
-              </View>
+            return (
+              <View key={String(item.id)} style={styles.card}>
+                {/* PORTADA CON ESTADO */}
 
-              <View style={styles.cardBody}>
-                <View style={styles.headingRow}>
-                  <Text style={styles.name}>
-                    {item.nombre || "Meliponario"}
-                  </Text>
+                <TouchableOpacity
+                  style={styles.cover}
+                  onPress={() => abrirDetalle(item)}
+                  activeOpacity={0.9}
+                  disabled={ocupado !== null}
+                  accessibilityLabel={`Ver detalles de ${item.nombre || "meliponario"}`}
+                >
+                  {portada ? (
+                    <Image
+                      source={{ uri: portada }}
+                      style={styles.coverImage}
+                      resizeMode="cover"
+                    />
+                  ) : (
+                    <BeeIcon name="jobon" size={64} color={C.green} />
+                  )}
 
-                  <View
-                    style={[
-                      styles.badge,
-                      { backgroundColor: estado.bg },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.badgeText,
-                        { color: estado.fg },
-                      ]}
-                    >
+                  <View style={[styles.badge, { backgroundColor: estado.bg }]}>
+                    <HexDot color={estado.fg} size={8} />
+                    <Text style={[styles.badgeText, { color: estado.fg }]}>
                       {estado.titulo}
                     </Text>
                   </View>
-                </View>
 
-                {!!item.descripcion && (
-                  <Text style={styles.description}>
-                    {item.descripcion}
-                  </Text>
-                )}
-
-                <View style={styles.visibilityRow}>
-                  <Ionicons
-                    name={
-                      item.visibilidad === "publico"
-                        ? "globe-outline"
-                        : "lock-closed-outline"
-                    }
-                    size={15}
-                    color={C.gray}
-                  />
-
-                  <Text style={styles.visibility}>
-                    {item.visibilidad === "publico"
-                      ? "Público"
-                      : "Privado"}
-                  </Text>
-                </View>
-
-                <Action
-                  title="Ver detalles"
-                  icon="eye-outline"
-                  onPress={() => abrirDetalle(item)}
-                  disabled={ocupado !== null}
-                />
-
-                {puedeEditar && (
-                  <>
-                    <Action
-                      title={
-                        estadoSolicitud(item) === "correccion"
-                          ? "Corregir datos"
-                          : "Editar borrador"
+                  <View style={styles.visibility}>
+                    <Ionicons
+                      name={
+                        item.visibilidad === "publico"
+                          ? "globe-outline"
+                          : "lock-closed-outline"
                       }
-                      icon="create-outline"
-                      onPress={() => editarBorrador(item)}
+                      size={13}
+                      color={C.dark}
+                    />
+                    <Text style={styles.visibilityText}>
+                      {item.visibilidad === "publico" ? "Público" : "Privado"}
+                    </Text>
+                  </View>
+                </TouchableOpacity>
+
+                <View style={styles.cardBody}>
+                  <Text style={styles.name} numberOfLines={2}>
+                    {item.nombre || "Meliponario"}
+                  </Text>
+
+                  {!!item.descripcion && (
+                    <Text style={styles.description} numberOfLines={2}>
+                      {item.descripcion}
+                    </Text>
+                  )}
+
+                  {!!visita && (
+                    <View style={styles.visitaBox}>
+                      <View style={styles.visitaIcon}>
+                        <Ionicons name="calendar" size={16} color="white" />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.visitaLabel}>Visita técnica</Text>
+                        <Text style={styles.visitaText}>
+                          {formatearFechaHora(visita.fecha_visita)}
+                          {visita.trabajador_nombre
+                            ? ` · ${visita.trabajador_nombre}`
+                            : ""}
+                        </Text>
+                      </View>
+                    </View>
+                  )}
+
+                  {aprobado && (
+                    <EstadoCambios solicitud={cambios[String(item.id)]} />
+                  )}
+
+                  {aprobado && (
+                    <RequisitosPublicacion
+                      item={item}
+                      aprobado
+                      onAgregarContacto={() =>
+                        setContacto({ item, telefono: "", nombre: "" })
+                      }
+                    />
+                  )}
+
+                  {/* ACCIONES */}
+
+                  <View style={styles.actions}>
+                    <Action
+                      title="Detalles"
+                      icon="eye-outline"
+                      onPress={() => abrirDetalle(item)}
                       disabled={ocupado !== null}
                     />
 
+                    {puedeEditar && (
+                      <Action
+                        title={
+                          estadoSolicitud(item) === "correccion"
+                            ? "Corregir"
+                            : "Editar"
+                        }
+                        icon="create-outline"
+                        onPress={() => editarBorrador(item)}
+                        disabled={ocupado !== null}
+                      />
+                    )}
+
+                    {aprobado && (
+                      <Action
+                        title={enCambios ? "En revisión" : "Pedir cambios"}
+                        icon={enCambios ? "time-outline" : "create-outline"}
+                        onPress={() => editarAprobado(item)}
+                        disabled={ocupado !== null || enCambios}
+                      />
+                    )}
+                  </View>
+
+                  {puedeEditar && (
                     <Action
                       title={
                         estadoSolicitud(item) === "correccion"
                           ? "Reenviar corrección"
                           : "Enviar a revisión"
                       }
-                      icon="send-outline"
+                      icon="send"
                       primary
+                      wide
                       onPress={() => enviarRevision(item)}
                       disabled={ocupado !== null}
                     />
-                  </>
-                )}
-
-                {estadoSolicitud(item) === "aprobada" && (
-                  <Action
-                    title="Editar meliponario"
-                    icon="create-outline"
-                    onPress={() => editarAprobado(item)}
-                    disabled={ocupado !== null}
-                  />
-                )}
-
-                {estadoSolicitud(item) === "aprobada" &&
-                  item.visibilidad !== "publico" && (
-                    <Action
-                      title="Enviar registro"
-                      icon="globe-outline"
-                      primary
-                      onPress={() => publicar(item)}
-                      disabled={ocupado !== null}
-                    />
                   )}
 
-                {puedeEditar &&
-                  fotosAntiguas[String(item.id)] &&
-                  !portada && (
+                  {puedeEditar && fotosAntiguas[String(item.id)] && !portada && (
                     <Action
                       title="Subir fotos anteriores a Supabase"
                       icon="cloud-upload-outline"
-                      onPress={() =>
-                        recuperarFotosAntiguas(item)
-                      }
+                      wide
+                      onPress={() => recuperarFotosAntiguas(item)}
                       disabled={ocupado !== null}
                     />
                   )}
 
-                {!puedeEditar && (
-                  <Text style={styles.notice}>
-                    Los registros enviados o aprobados
-                    no pueden eliminarse directamente.
-                    Su desactivación corresponde al
-                    personal autorizado.
-                  </Text>
-                )}
+                  {!puedeEditar && (
+                    <View style={styles.notice}>
+                      <Ionicons name="information-circle-outline" size={15} color={C.gray} />
+                      <Text style={styles.noticeText}>
+                        Los registros enviados o aprobados no se pueden eliminar.
+                        Su desactivación corresponde al personal autorizado.
+                      </Text>
+                    </View>
+                  )}
+                </View>
               </View>
-            </View>
-          );
-        })}
-
-        <TouchableOpacity
-          style={[
-            styles.addButton,
-            ocupado !== null && styles.disabled,
-          ]}
-          onPress={() => {
-            resetDraft();
-            navigation.navigate("RegisterStep1");
-          }}
-          disabled={ocupado !== null}
-          accessibilityRole="button"
-        >
-          <Ionicons
-            name="add"
-            size={25}
-            color={C.white}
-          />
-
-          <Text style={styles.addText}>
-            Registrar meliponario
-          </Text>
-        </TouchableOpacity>
+            );
+          })}
+        </View>
       </ScrollView>
-    </SafeAreaView>
+
+      <Modal
+        visible={contacto !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setContacto(null)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <View style={styles.modalIcon}>
+              <Ionicons name="call" size={22} color={C.green} />
+            </View>
+
+            <Text style={styles.modalTitle}>Teléfono de contacto</Text>
+            <Text style={styles.modalText}>
+              Se mostrará en el mapa público junto con «{contacto?.item?.nombre}».
+              Puede ser tuyo, de una cooperativa o de quien atiende.
+            </Text>
+
+            <TextInput
+              value={contacto?.telefono ?? ""}
+              onChangeText={(t) => setContacto((c) => ({ ...c, telefono: t, error: "" }))}
+              placeholder="Ej. 985 123 4567"
+              placeholderTextColor={C.gray}
+              keyboardType="phone-pad"
+              maxLength={30}
+              accessibilityLabel="Teléfono de contacto"
+              style={styles.modalInput}
+            />
+
+            <TextInput
+              value={contacto?.nombre ?? ""}
+              onChangeText={(t) => setContacto((c) => ({ ...c, nombre: t, error: "" }))}
+              placeholder="Nombre del contacto (opcional)"
+              placeholderTextColor={C.gray}
+              maxLength={180}
+              accessibilityLabel="Nombre del contacto"
+              style={styles.modalInput}
+            />
+
+            {!!contacto?.error && (
+              <Text style={styles.modalError}>{contacto.error}</Text>
+            )}
+
+            <View style={styles.modalActions}>
+              <TouchableOpacity
+                onPress={() => setContacto(null)}
+                disabled={contacto?.guardando}
+                style={[styles.modalButton, styles.modalCancel]}
+              >
+                <Text style={styles.modalCancelText}>Cancelar</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                onPress={guardarContacto}
+                disabled={contacto?.guardando}
+                style={[
+                  styles.modalButton,
+                  styles.modalSave,
+                  contacto?.guardando && styles.disabled,
+                ]}
+              >
+                {contacto?.guardando ? (
+                  <ActivityIndicator color={C.white} />
+                ) : (
+                  <Text style={styles.modalSaveText}>Guardar</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+    </View>
   );
 }
+
+const SOMBRA = "0px 4px 14px rgba(6, 73, 46, 0.12)";
 
 const styles = StyleSheet.create({
   screen: {
@@ -992,173 +1260,394 @@ const styles = StyleSheet.create({
     backgroundColor: C.cream,
   },
   content: {
-    padding: 18,
-    paddingBottom: 108,
+    paddingBottom: 110,
   },
-  title: {
-    fontSize: 29,
-    fontWeight: "900",
-    color: C.dark,
+  inner: {
+    paddingHorizontal: 20,
   },
-  subtitle: {
-    fontSize: 15,
-    color: C.gray,
-    lineHeight: 22,
-    marginTop: 7,
-    marginBottom: 20,
-  },
-  filters: {
+
+  /* Pestañas */
+  tabs: {
     flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-    marginBottom: 22,
-  },
-  filter: {
+    gap: 4,
+    marginHorizontal: 20,
+    marginTop: -30,
+    padding: 5,
+    borderRadius: 24,
     backgroundColor: C.white,
-    borderWidth: 1,
-    borderColor: C.border,
-    borderRadius: 26,
-    paddingHorizontal: 13,
-    paddingVertical: 10,
+    boxShadow: "0px 6px 20px rgba(6, 73, 46, 0.18)",
   },
-  filterActive: {
+  tab: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingVertical: 8,
+    borderRadius: 19,
+  },
+  tabActive: {
     backgroundColor: C.green,
-    borderColor: C.green,
   },
-  filterText: {
+  tabCount: {
     color: C.dark,
-    fontSize: 13,
+    fontSize: 18,
+    fontWeight: "900",
+  },
+  tabText: {
+    color: C.gray,
+    fontSize: 11,
     fontWeight: "800",
   },
-  filterTextActive: {
+  tabTextActive: {
     color: C.white,
   },
-  card: {
-    borderWidth: 1,
-    borderColor: C.border,
+
+  /* Nuevo registro */
+  newCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    marginTop: 18,
+    marginBottom: 18,
+    padding: 14,
     borderRadius: 22,
+    backgroundColor: "#FFF6DF",
+    borderWidth: 1.5,
+    borderColor: "#F3DFA6",
+    borderStyle: "dashed",
+  },
+  newIcon: {
+    width: 54,
+    height: 54,
+    borderRadius: 18,
+    backgroundColor: C.white,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  newTitle: {
+    color: C.dark,
+    fontSize: 16,
+    fontWeight: "900",
+  },
+  newText: {
+    color: "#7A6A3C",
+    fontSize: 12,
+    lineHeight: 17,
+    marginTop: 2,
+  },
+  newPlus: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: C.honey,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+
+  /* Tarjeta */
+  card: {
+    borderRadius: 24,
     overflow: "hidden",
     backgroundColor: C.white,
     marginBottom: 18,
+    boxShadow: SOMBRA,
   },
   cover: {
-    height: 152,
+    height: 160,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: C.soft,
   },
   coverImage: {
+    ...StyleSheet.absoluteFillObject,
     height: "100%",
     width: "100%",
   },
-  cardBody: {
-    padding: 17,
-  },
-  headingRow: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: 8,
-  },
-  name: {
-    flex: 1,
-    color: C.dark,
-    fontSize: 21,
-    fontWeight: "900",
-    lineHeight: 27,
-  },
   badge: {
-    borderRadius: 24,
+    position: "absolute",
+    top: 12,
+    left: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    borderRadius: 14,
     paddingHorizontal: 10,
-    paddingVertical: 7,
-    maxWidth: 138,
+    paddingVertical: 6,
+    maxWidth: "70%",
   },
   badgeText: {
-    textAlign: "center",
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: "900",
-  },
-  description: {
-    fontSize: 14,
-    color: C.gray,
-    marginTop: 10,
-    lineHeight: 20,
-  },
-  visibilityRow: {
-    flexDirection: "row",
-    gap: 7,
-    alignItems: "center",
-    marginTop: 12,
-    marginBottom: 5,
+    flexShrink: 1,
   },
   visibility: {
-    color: C.gray,
+    position: "absolute",
+    top: 12,
+    right: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    borderRadius: 14,
+    paddingHorizontal: 9,
+    paddingVertical: 6,
+    backgroundColor: "rgba(255,255,255,0.92)",
+  },
+  visibilityText: {
+    color: C.dark,
+    fontSize: 11,
+    fontWeight: "800",
+  },
+  cardBody: {
+    padding: 16,
+  },
+  name: {
+    color: C.text,
+    fontSize: 20,
+    fontWeight: "900",
+    lineHeight: 26,
+  },
+  description: {
     fontSize: 13,
+    color: C.gray,
+    marginTop: 4,
+    lineHeight: 19,
+  },
+
+  /* Acciones */
+  actions: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+    marginTop: 14,
   },
   action: {
-    minHeight: 45,
-    borderRadius: 13,
-    marginTop: 10,
-    borderWidth: 1,
-    borderColor: C.border,
+    flexGrow: 1,
+    flexBasis: "30%",
+    minHeight: 44,
+    borderRadius: 22,
+    backgroundColor: C.soft,
     flexDirection: "row",
     justifyContent: "center",
     alignItems: "center",
-    gap: 8,
+    gap: 6,
     paddingHorizontal: 12,
+  },
+  actionWide: {
+    flexBasis: "auto",
+    marginTop: 8,
   },
   primaryAction: {
     backgroundColor: C.green,
-    borderColor: C.green,
   },
   disabled: {
     opacity: 0.55,
   },
   actionLabel: {
-    fontSize: 14,
-    fontWeight: "800",
-    color: C.dark,
+    fontSize: 13,
+    fontWeight: "900",
+    color: C.green,
     textAlign: "center",
   },
   primaryActionLabel: {
     color: C.white,
   },
-  notice: {
-    fontSize: 12,
-    lineHeight: 18,
-    color: C.gray,
-    marginTop: 14,
-  },
-  addButton: {
-    minHeight: 60,
-    borderRadius: 17,
-    backgroundColor: C.green,
+
+  /* Visita */
+  visitaBox: {
     flexDirection: "row",
-    gap: 8,
+    alignItems: "center",
+    gap: 10,
+    backgroundColor: C.soft,
+    borderRadius: 16,
+    padding: 10,
+    marginTop: 12,
+  },
+  visitaIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: 12,
+    backgroundColor: C.green,
     alignItems: "center",
     justifyContent: "center",
-    marginTop: 8,
   },
-  addText: {
-    color: C.white,
-    fontSize: 16,
-    fontWeight: "900",
+  visitaLabel: { fontSize: 11, fontWeight: "800", color: C.gray },
+  visitaText: { fontSize: 13, fontWeight: "800", color: C.dark },
+
+  /* Requisitos de publicación */
+  publicado: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    marginTop: 12,
+    padding: 12,
+    borderRadius: 16,
+    backgroundColor: "#E5F3DF",
   },
-  error: {
-    color: C.red,
-    backgroundColor: "#FFF0F0",
-    borderRadius: 12,
+  publicadoIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: "#257849",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  publicadoTitle: { fontSize: 14, fontWeight: "900", color: "#1E5F3A" },
+  publicadoText: { fontSize: 12, color: "#3F6B50", marginTop: 1 },
+  requisitos: {
+    marginTop: 12,
     padding: 14,
-    lineHeight: 20,
+    borderRadius: 18,
+    backgroundColor: "#F8F6EF",
+  },
+  requisitosHead: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  requisitosTitle: { fontSize: 14, fontWeight: "900", color: C.dark },
+  requisitosCount: { fontSize: 13, fontWeight: "900", color: C.green },
+  progress: {
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: "#E6E1D5",
+    marginTop: 8,
+    marginBottom: 6,
+    overflow: "hidden",
+  },
+  progressFill: {
+    height: "100%",
+    borderRadius: 3,
+    backgroundColor: C.honey,
+  },
+  requisito: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 9,
+    marginTop: 7,
+  },
+  check: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    borderWidth: 1.5,
+    borderColor: "#C9C5BA",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  checkOk: {
+    backgroundColor: "#257849",
+    borderColor: "#257849",
+  },
+  requisitoText: { flex: 1, fontSize: 13, color: C.gray },
+  requisitoOk: { color: C.text, fontWeight: "700" },
+  requisitoButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    marginTop: 12,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: C.white,
+  },
+  requisitoButtonText: { fontSize: 13, fontWeight: "900", color: C.green },
+
+  notice: {
+    flexDirection: "row",
+    gap: 6,
+    marginTop: 14,
+  },
+  noticeText: {
+    flex: 1,
+    fontSize: 12,
+    lineHeight: 17,
+    color: C.gray,
+  },
+
+  /* Avisos */
+  error: {
+    flexDirection: "row",
+    gap: 8,
+    backgroundColor: "#FFF0F0",
+    borderRadius: 16,
+    padding: 14,
     marginBottom: 18,
   },
+  errorText: {
+    flex: 1,
+    color: C.red,
+    lineHeight: 20,
+  },
   emptyBox: {
-    paddingVertical: 32,
+    paddingVertical: 28,
     alignItems: "center",
-    gap: 12,
+    gap: 6,
+  },
+  emptyIcon: {
+    width: 70,
+    height: 70,
+    borderRadius: 24,
+    backgroundColor: C.soft,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 6,
+  },
+  emptyTitle: {
+    color: C.dark,
+    fontSize: 17,
+    fontWeight: "900",
   },
   emptyText: {
     color: C.gray,
-    fontSize: 14,
+    fontSize: 13,
     textAlign: "center",
   },
+
+  /* Ventana de contacto */
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.45)",
+    justifyContent: "center",
+    padding: 20,
+  },
+  modalCard: {
+    backgroundColor: C.white,
+    borderRadius: 26,
+    padding: 22,
+    width: "100%",
+    maxWidth: 480,
+    alignSelf: "center",
+  },
+  modalIcon: {
+    width: 48,
+    height: 48,
+    borderRadius: 16,
+    backgroundColor: C.soft,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 12,
+  },
+  modalTitle: { fontSize: 20, fontWeight: "900", color: C.dark },
+  modalText: { fontSize: 13, color: C.gray, marginTop: 6, lineHeight: 19 },
+  modalInput: {
+    marginTop: 12,
+    minHeight: 50,
+    borderRadius: 16,
+    backgroundColor: "#F8F6EF",
+    paddingHorizontal: 14,
+    fontSize: 16,
+    color: C.text,
+  },
+  modalError: { color: C.red, fontSize: 13, marginTop: 10 },
+  modalActions: { flexDirection: "row", gap: 10, marginTop: 18 },
+  modalButton: {
+    flex: 1,
+    minHeight: 50,
+    borderRadius: 25,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  modalCancel: { backgroundColor: C.soft },
+  modalCancelText: { fontWeight: "900", color: C.green },
+  modalSave: { backgroundColor: C.green },
+  modalSaveText: { fontWeight: "900", color: C.white },
 });

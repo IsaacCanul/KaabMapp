@@ -13,7 +13,7 @@ import {
   View,
 } from "react-native";
 
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 
 import { useAuth } from "../../context/AuthContext";
@@ -44,8 +44,9 @@ const DECISIONES = {
       "Al confirmar se aprobará la solicitud y se publicará su ficha con " +
       "los datos revisados. Las observaciones de revisión permanecerán privadas.",
     exito:
-      "La solicitud fue aprobada. El coordinador de campo asignará la " +
-      "visita; cuando lo haga, aparecerá en «Visitas asignadas».",
+      "La solicitud fue aprobada y el coordinador de campo ya puede verla. " +
+      "Cuando te asigne el meliponario, aparecerá en «Meliponarios asignados» " +
+      "para que agendes la visita.",
   },
   solicitar_correccion: {
     titulo: "Solicitar correcciones",
@@ -81,6 +82,7 @@ function Dato({ label, value }) {
 
 
 export default function SolicitudFichaScreen({ navigation, route }) {
+  const insets = useSafeAreaInsets();
   const { user } = useAuth();
 
   const [solicitud, setSolicitud] = useState(
@@ -163,25 +165,27 @@ export default function SolicitudFichaScreen({ navigation, route }) {
   };
 
   return (
-    <SafeAreaView style={styles.screen} edges={["top"]}>
-      <View style={styles.topBar}>
-        <TouchableOpacity
-          style={styles.backButton}
-          onPress={() => navigation.goBack()}
-          accessibilityLabel="Cerrar ficha"
-        >
-          <Ionicons name="arrow-back" size={22} color={COLORS.green} />
-        </TouchableOpacity>
+    <SafeAreaView style={styles.screen} edges={[]}>
+      <View style={[styles.hero, { paddingTop: insets.top + 10 }]}>
+        <View style={styles.topBar}>
+          <TouchableOpacity
+            style={styles.backButton}
+            onPress={() => navigation.goBack()}
+            accessibilityLabel="Cerrar ficha"
+          >
+            <Ionicons name="arrow-back" size={21} color="#FFFFFF" />
+          </TouchableOpacity>
 
-        <Text style={styles.topTitle}>
-          FICHA · {idCorto(solicitud.solicitud_id)}
+          <Text style={styles.topTitle}>
+            FICHA · {idCorto(solicitud.solicitud_id)}
+          </Text>
+        </View>
+        <Text style={styles.heroTitle}>
+        {solicitud.nombre_meliponario || "Meliponario sin nombre"}
         </Text>
       </View>
 
       <ScrollView contentContainerStyle={styles.content}>
-        <Text style={styles.title}>
-          {solicitud.nombre_meliponario || "Meliponario sin nombre"}
-        </Text>
 
         <View style={styles.metaRow}>
           <View style={[styles.badge, { backgroundColor: estado.bg }]}>
@@ -389,24 +393,25 @@ export default function SolicitudFichaScreen({ navigation, route }) {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: COLORS.background },
-  topBar: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    paddingHorizontal: 16,
-    paddingTop: 12,
+  hero: {
+    backgroundColor: COLORS.green,
+    paddingHorizontal: 20,
+    paddingBottom: 24,
+    borderBottomLeftRadius: 30,
+    borderBottomRightRadius: 30,
   },
+  topBar: { flexDirection: "row", alignItems: "center", gap: 12 },
   backButton: {
     width: 42,
     height: 42,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    backgroundColor: COLORS.white,
+    borderRadius: 21,
+    backgroundColor: "#FFFFFF22",
     justifyContent: "center",
     alignItems: "center",
   },
-  topTitle: { fontSize: 12, letterSpacing: 1, color: COLORS.gray, fontWeight: "700" },
+  topTitle: { fontSize: 12, letterSpacing: 1, color: "#CFE3D5", fontWeight: "800" },
+  heroTitle: { fontSize: 26, lineHeight: 32, fontWeight: "900", color: "#FFFFFF", marginTop: 16 },
+  heroMeta: { fontSize: 13, lineHeight: 19, color: "#CFE3D5", marginTop: 4 },
   content: { padding: 20, paddingBottom: 100 },
 
   title: { fontSize: 26, fontWeight: "900", color: COLORS.green },

@@ -689,7 +689,13 @@ export default function RegisterStep3Screen({
         navigation
       }
       step={3}
-      title={draft?.modoEdicion === "aprobado" ? "Editar meliponario" : "Registrar meliponario"}
+      title={
+        draft?.modoEdicion === "verificacion"
+          ? "Verificar datos"
+          : draft?.modoEdicion === "aprobado"
+            ? "Solicitar cambios"
+            : "Registrar meliponario"
+      }
       subtitle="Especies y colmenas"
     >
 
