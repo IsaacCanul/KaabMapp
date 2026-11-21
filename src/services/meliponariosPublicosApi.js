@@ -55,3 +55,56 @@ export async function getImagenesPublicasRequest(id) {
   if (error) throw error;
   return Array.isArray(data) ? data : [];
 }
+
+
+/* =====================================================
+   ESPECIES Y PRODUCTOS DE UN MELIPONARIO
+   Especies: las de la ficha técnica aprobada (solo publicados).
+   Productos: del catálogo, con su disponibilidad. Los ven el dueño
+   y, si está publicado, cualquier persona.
+===================================================== */
+
+export async function listarEspeciesPublicasRequest(meliponarioId) {
+  const { data, error } = await supabase.rpc(
+    "listar_especies_meliponario_publicas",
+    { p_meliponario_id: meliponarioId }
+  );
+  if (error) return [];
+  return (data ?? []).map((e) => ({
+    id: e.especie_id,
+    nombre: e.nombre_comun || e.nombre_cientifico,
+    nombre_comun: e.nombre_comun,
+    nombre_cientifico: e.nombre_cientifico,
+    cantidad_cajas: e.cantidad_cajas,
+    cantidad_jobones: e.cantidad_jobones,
+  }));
+}
+
+export const DISPONIBILIDAD_PRODUCTO = {
+  disponible: { label: "Disponible", color: "#257849", fondo: "#E5F3DF" },
+  bajo_pedido: { label: "Bajo pedido", color: "#926000", fondo: "#FFF0CE" },
+  no_disponible: { label: "No disponible", color: "#B42318", fondo: "#FDECEC" },
+};
+
+export async function listarProductosMeliponarioRequest(meliponarioId) {
+  const { data, error } = await supabase.rpc("listar_productos_meliponario", {
+    p_meliponario_id: meliponarioId,
+  });
+  if (error) {
+    if (error.code === "42501") return [];
+    throw error;
+  }
+
+  return Promise.all(
+    (data ?? []).map(async (p) => {
+      let foto = null;
+      if (p.imagen_storage) {
+        const { data: firmada } = await supabase.storage
+          .from("kaabmap-productos")
+          .createSignedUrl(p.imagen_storage, 3600);
+        foto = firmada?.signedUrl ?? null;
+      }
+      return { ...p, foto };
+    })
+  );
+}

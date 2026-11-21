@@ -18,6 +18,7 @@ import KaabMapMap from "../../components/Mapa";
 import FilterSelect from "../../components/FilterSelect";
 import BeeIcon, { HexDot } from "../../components/BeeIcons";
 import useFiltrosMeliponarios from "../../hooks/useFiltrosMeliponarios";
+import { infoEstadoOperativo } from "../../services/meliponarioClienteApi";
 import {
   MARKER_COLORS,
   getMarkerCategory,
@@ -523,6 +524,24 @@ export default function MapScreen({ navigation }) {
 
               <View style={s.badges}>
                 <Categoria item={seleccionado} />
+                {!!seleccionado.estado_operativo &&
+                  seleccionado.estado_operativo !== "activo" && (
+                    <View
+                      style={[
+                        s.badge,
+                        { backgroundColor: `${infoEstadoOperativo(seleccionado.estado_operativo).color}1F` },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          s.badgeText,
+                          { color: infoEstadoOperativo(seleccionado.estado_operativo).color },
+                        ]}
+                      >
+                        {infoEstadoOperativo(seleccionado.estado_operativo).label}
+                      </Text>
+                    </View>
+                  )}
                 {seleccionado.es_mio && (
                   <View style={[s.badge, { backgroundColor: C.soft }]}>
                     <Text style={s.badgeText}>

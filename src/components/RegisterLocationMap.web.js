@@ -35,10 +35,11 @@ function MapController({ focus }) {
   return null;
 }
 
-function MapClickHandler({ preview, onChange }) {
+// Tocar el mapa siempre marca el punto exacto, también cuando
+// se muestra el punto aproximado de la localidad elegida.
+function MapClickHandler({ onChange }) {
   useMapEvents({
     click(event) {
-      if (preview) return;
       onChange?.({
         latitude: event.latlng.lat,
         longitude: event.latlng.lng,
@@ -93,16 +94,15 @@ export default function RegisterLocationMap({
         maxZoom={19}
       />
       <MapController focus={focus} />
-      <MapClickHandler preview={preview} onChange={onChange} />
+      <MapClickHandler onChange={onChange} />
 
       {value && (
         <Marker
           position={[value.latitude, value.longitude]}
           icon={icon}
-          draggable={!preview}
+          draggable
           eventHandlers={{
             dragend(event) {
-              if (preview) return;
               const coords = event.target.getLatLng();
               onChange?.({
                 latitude: coords.lat,

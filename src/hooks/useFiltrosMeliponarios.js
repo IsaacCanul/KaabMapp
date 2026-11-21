@@ -291,8 +291,8 @@ export default function useFiltrosMeliponarios(registros) {
   };
 
   const sinDatos = (que) =>
-    `Los meliponarios publicados todavía no incluyen ${que}. ` +
-    "Por ahora solo aparecen los datos de tus propios registros.";
+    `La consulta pública todavía no incluye ${que}. ` +
+    "Por ahora solo se filtran tus propios meliponarios.";
 
   /* ---------- Configuración de los desplegables ---------- */
 

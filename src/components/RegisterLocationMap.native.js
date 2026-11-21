@@ -62,8 +62,9 @@ export default function RegisterLocationMap({
     centrarMapa(focus);
   };
 
+  // Tocar el mapa siempre marca el punto exacto, también cuando
+  // se muestra el punto aproximado de la localidad elegida.
   const alTocarMapa = (event) => {
-    if (preview) return;
     const coords = event.nativeEvent?.coordinate;
     if (!coords) return;
     onChange?.({
@@ -96,9 +97,8 @@ export default function RegisterLocationMap({
             longitude: value.longitude,
           }}
           pinColor={preview ? "#84918A" : "#075A3D"}
-          draggable={!preview}
+          draggable
           onDragEnd={(event) => {
-            if (preview) return;
             const coords = event.nativeEvent?.coordinate;
             if (!coords) return;
             onChange?.({

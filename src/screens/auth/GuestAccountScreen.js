@@ -8,7 +8,7 @@ import { UI } from "../../components/ModernHeader";
 import { openLogin, openRegister } from "../../navigation/navigationRef";
 
 const BENEFICIOS = [
-  ["jobon", "Registra tus meliponarios", "Jobones, cajas, especies y fotos."],
+  ["jobon", "Registra tus meliponarios", "Hobones, cajas, especies y fotos."],
   ["pin", "Aparece en el mapa", "Que otros conozcan tu meliponario."],
   ["frasco", "Muestra tus productos", "Miel, propóleo, polen y más."],
 ];

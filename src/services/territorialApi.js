@@ -140,3 +140,29 @@ export function resolverSolicitudTerritorialRequest({
     }
   );
 }
+
+/* =====================================================
+   DETALLE COMPLETO DE UNA SOLICITUD BÁSICA
+   Solo cuando el trabajador ya la tomó (en revisión).
+   Incluye especies, ubicación y fotografías.
+===================================================== */
+
+export async function obtenerSolicitudBasicaRequest(solicitudId) {
+  const detalle = await rpc("obtener_solicitud_basica_territorial", {
+    p_solicitud_id: solicitudId,
+  });
+
+  if (!detalle) return null;
+
+  // Enlaces temporales para ver las fotos del almacenamiento privado.
+  const imagenes = await Promise.all(
+    (detalle.imagenes ?? []).map(async (img) => {
+      const { data } = await supabase.storage
+        .from("kaabmap-meliponarios")
+        .createSignedUrl(img.ruta_storage, 3600);
+      return { ...img, uri: data?.signedUrl ?? null };
+    })
+  );
+
+  return { ...detalle, imagenes };
+}

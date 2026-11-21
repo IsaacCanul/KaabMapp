@@ -628,7 +628,7 @@ export default function RegisterStep3Screen({
 
       if (invalid) {
         setError(
-          `Indica al menos una caja tecnificada o un jobón para ${invalid.nombre}.`
+          `Indica al menos una caja tecnificada o un hobón para ${invalid.nombre}.`
         );
 
         return;

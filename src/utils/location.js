@@ -276,12 +276,65 @@ export async function obtenerUbicacionActual() {
    GEOCODIFICACIÓN INVERSA
 ===================================================== */
 
+/*
+ * MapTiler (el mismo proveedor de los mapas) devuelve el municipio
+ * de forma confiable y, en zonas urbanas, la localidad. Funciona
+ * igual en web y en el teléfono.
+ */
+async function direccionDesdeMapTiler(latitude, longitude) {
+  const key = process.env.EXPO_PUBLIC_MAPTILER_KEY;
+  if (!key) return null;
+
+  const response = await fetch(
+    `https://api.maptiler.com/geocoding/${longitude},${latitude}.json` +
+      `?key=${encodeURIComponent(key)}&language=es`
+  );
+
+  if (!response.ok) return null;
+
+  const data = await response.json();
+  const features = Array.isArray(data?.features) ? data.features : [];
+
+  const textos = (tipos) =>
+    features
+      .filter((f) => (f.place_type ?? []).some((t) => tipos.includes(t)))
+      .map((f) => f.text)
+      .filter(Boolean);
+
+  const municipioCandidates = textos(["municipality", "county"]);
+
+  // Primero los nombres de poblado y al final las colonias.
+  const localidadCandidates = [
+    ...textos(["municipal_district", "locality", "village", "town", "city"]),
+    ...textos(["place"]),
+    ...textos(["neighbourhood"]),
+  ];
+
+  if (!municipioCandidates.length) return null;
+
+  return {
+    estado: textos(["region"])[0] ?? "",
+    municipioCandidates,
+    localidadCandidates,
+    displayName: features[0]?.place_name ?? "",
+    raw: data,
+  };
+}
+
+
 export async function obtenerDireccionDesdeCoordenadas({
   latitude,
   longitude,
 }) {
+  try {
+    const maptiler = await direccionDesdeMapTiler(latitude, longitude);
+    if (maptiler) return maptiler;
+  } catch (err) {
+    console.warn("GEOCODIFICACIÓN MAPTILER:", err?.message);
+  }
+
   /* ===================================================
-     WEB → NOMINATIM / OSM
+     WEB → NOMINATIM / OSM (respaldo)
   =================================================== */
 
   if (
@@ -380,7 +433,7 @@ export async function obtenerDireccionDesdeCoordenadas({
 
 
   /* ===================================================
-     ANDROID / IOS → EXPO LOCATION
+     ANDROID / IOS → EXPO LOCATION (respaldo)
   =================================================== */
 
   const results =

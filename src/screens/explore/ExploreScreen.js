@@ -180,7 +180,7 @@ export default function ExploreScreen({ navigation }) {
             <ModernHeader
               eyebrow="DESCUBRE"
               title="Explorar meliponarios"
-              subtitle="Meliponarios de Yucatán que autorizaron su publicación."
+              subtitle="Meliponarios de Yucatán con su ficha técnica aprobada."
               overlap
             />
 

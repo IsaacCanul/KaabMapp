@@ -24,10 +24,9 @@ import {
   getMisZonasActivasRequest,
 } from "../../services/territorialApi";
 import {
-  formatearFechaHora,
+  TIPOS_VISITA,
   getMisVisitasAsignadasRequest,
 } from "../../services/fichaTecnicaApi";
-import { getBandejaCambiosRequest } from "../../services/edicionAprobadosApi";
 import {
   COLORS,
   estadoInfo,
@@ -147,65 +146,6 @@ function TarjetaSolicitud({ solicitud, onLeer }) {
 }
 
 
-/* =========================================
-   TARJETA DE SOLICITUD DE CAMBIOS
-========================================= */
-
-function TarjetaCambio({ cambio, onRevisar }) {
-  return (
-    <TouchableOpacity
-      style={styles.card}
-      onPress={onRevisar}
-      activeOpacity={0.85}
-      accessibilityRole="button"
-      accessibilityLabel={`Revisar cambios de ${cambio.nombre_meliponario || "meliponario"}`}
-    >
-      <View style={styles.cardRow}>
-        <View style={[styles.cardIcon, { backgroundColor: "#FFF3D6" }]}>
-          <Ionicons name="git-compare-outline" size={24} color={UI.honey} />
-        </View>
-
-        <View style={styles.cardBody}>
-          <Text style={styles.cardTitle} numberOfLines={1}>
-            {cambio.nombre_meliponario || "Meliponario sin nombre"}
-          </Text>
-          <View style={styles.metaRow}>
-            <BeeIcon name="pin" size={13} color={UI.gray} />
-            <Text style={styles.cardSubtitle} numberOfLines={1}>
-              {cambio.localidad_nombre || "Localidad no disponible"}
-            </Text>
-          </View>
-          <Text style={styles.cardMeta} numberOfLines={1}>
-            {cambio.solicitante_nombre ? `${cambio.solicitante_nombre} · ` : ""}
-            {formatearFecha(cambio.fecha_envio)}
-          </Text>
-        </View>
-
-        <View style={styles.arrow}>
-          <Ionicons name="chevron-forward" size={18} color={UI.action} />
-        </View>
-      </View>
-
-      <View style={styles.cardFooter}>
-        <Etiqueta texto="Cambios por revisar" bg="#FFF0CE" fg="#926000" />
-        <Text style={styles.cardLink}>Comparar</Text>
-      </View>
-    </TouchableOpacity>
-  );
-}
-
-
-// Meliponario ficticio para revisar la encuesta en desarrollo.
-export const VISITA_EJEMPLO = {
-  asignacion_id: "vista-previa",
-  meliponario_id: null,
-  nombre_meliponario: "Meliponario de ejemplo",
-  localidad_nombre: "Valladolid",
-  fecha_asignacion: new Date().toISOString(),
-  motivo_asignacion: "Vista previa: no se envía nada al servidor.",
-  fecha_visita: null,
-  ejemplo: true,
-};
 
 
 /* =========================================
@@ -215,24 +155,26 @@ export const VISITA_EJEMPLO = {
    verificación de datos y el cuestionario técnico.
 ========================================= */
 
-function TarjetaAsignado({ visita, onAgendar, onIniciar }) {
-  const hecha = Boolean(visita.ficha_id);
-  const agendada = Boolean(visita.fecha_visita);
-  // Validación del coordinador de campo.
-  const devuelta = visita.estado_ficha === "devuelta";
-  const aprobada = visita.estado_ficha === "aprobada";
+function TarjetaAsignado({ visita, onIniciar }) {
+  const estado = visita.estado_formulario; // null | borrador | enviada | en_revision | correccion | aprobada
+  const enviada = estado === "enviada" || estado === "en_revision";
+  const devuelta = estado === "correccion";
+  const aprobada = estado === "aprobada";
+  const borrador = estado === "borrador";
 
   const etiqueta = aprobada
     ? ["Ficha aprobada", "#E5F3DF", "#257849"]
     : devuelta
       ? ["Ficha devuelta para corregir", "#FCE9E7", "#B42318"]
-      : hecha
-        ? [`En validación · ${formatearFecha(visita.fecha_inspeccion)}`, "#E7F0FB", "#1F5FAD"]
-        : agendada
-          ? ["Visita agendada", "#E7F0FB", "#1F5FAD"]
-          : ["Sin agendar", "#FFF0CE", "#926000"];
+      : estado === "en_revision"
+        ? ["El coordinador la está revisando", "#E7F0FB", "#1F5FAD"]
+        : enviada
+          ? ["Ficha enviada · en validación", "#E7F0FB", "#1F5FAD"]
+          : borrador
+            ? ["Borrador guardado", "#FFF0CE", "#926000"]
+            : ["Por capturar", "#FFF0CE", "#926000"];
 
-  const principal = !hecha || devuelta;
+  const principal = !enviada && !aprobada;
 
   return (
     <View style={[styles.card, devuelta && styles.cardAlert]}>
@@ -257,38 +199,13 @@ function TarjetaAsignado({ visita, onAgendar, onIniciar }) {
         </View>
       </View>
 
-      <View style={{ marginTop: 12 }}>
+      <View style={styles.chipsRow}>
         <Etiqueta texto={etiqueta[0]} bg={etiqueta[1]} fg={etiqueta[2]} />
-      </View>
-
-      {/* FECHA DE LA VISITA */}
-      <View style={[styles.agendaRow, !agendada && styles.agendaPendiente]}>
-        <View style={[styles.agendaIcon, !agendada && styles.agendaIconPendiente]}>
-          <Ionicons
-            name={agendada ? "calendar" : "calendar-outline"}
-            size={18}
-            color={agendada ? "white" : "#7A5200"}
-          />
-        </View>
-        <View style={{ flex: 1 }}>
-          <Text style={styles.agendaLabel}>Visita</Text>
-          <Text style={styles.agendaText}>
-            {agendada
-              ? formatearFechaHora(visita.fecha_visita)
-              : "Aún no eliges el día"}
+        <View style={styles.tipoVisita}>
+          <Text style={styles.tipoVisitaText}>
+            {TIPOS_VISITA[visita.tipo_visita] ?? "Visita técnica"}
           </Text>
         </View>
-        {!hecha && (
-          <TouchableOpacity
-            onPress={onAgendar}
-            style={styles.agendaButton}
-            accessibilityRole="button"
-          >
-            <Text style={styles.agendaButtonText}>
-              {agendada ? "Cambiar" : "Agendar"}
-            </Text>
-          </TouchableOpacity>
-        )}
       </View>
 
       {!!visita.motivo_asignacion && (
@@ -313,18 +230,18 @@ function TarjetaAsignado({ visita, onAgendar, onIniciar }) {
         accessibilityRole="button"
       >
         <BeeIcon
-          name={aprobada || hecha ? "lupa" : "abeja"}
+          name={enviada || aprobada ? "lupa" : "abeja"}
           size={18}
           color={principal ? "white" : UI.action}
         />
         <Text style={[styles.buttonText, principal && { color: "white" }]}>
-          {aprobada
-            ? "Ver ficha"
+          {aprobada || enviada
+            ? "Ver ficha técnica"
             : devuelta
               ? "Corregir y reenviar ficha"
-              : hecha
-                ? "Ver o corregir ficha"
-                : "Iniciar verificación y cuestionario"}
+              : borrador
+                ? "Continuar el formulario técnico"
+                : "Iniciar formulario técnico"}
         </Text>
       </TouchableOpacity>
     </View>
@@ -335,12 +252,10 @@ function TarjetaAsignado({ visita, onAgendar, onIniciar }) {
 /* =========================================
    PANTALLA REVISIONES (TRABAJADOR DE CAMPO)
    Dos apartados:
-   1. Bandeja de solicitudes: aprobar registros básicos y
-      solicitudes de cambios de clientes de su zona. Al aprobar un
-      registro, el coordinador de campo lo ve en el panel web.
-   2. Meliponarios asignados: los que el coordinador le asignó.
-      Agenda la visita (se avisa al dueño) y en el lugar verifica
-      los datos y llena el cuestionario técnico.
+   1. Solicitudes: revisar los registros básicos de su zona
+      (aprobar, pedir corrección o rechazar).
+   2. Asignados: visitas que el coordinador de campo le asignó;
+      en el lugar llena y envía el formulario técnico.
 ========================================= */
 
 export default function InspectionsScreen({ navigation, route }) {
@@ -350,8 +265,6 @@ export default function InspectionsScreen({ navigation, route }) {
   );
   const [zonas, setZonas] = useState([]);
   const [solicitudes, setSolicitudes] = useState([]);
-  const [cambios, setCambios] = useState([]);
-  const [errorCambios, setErrorCambios] = useState("");
   const [visitas, setVisitas] = useState([]);
   const [errorVisitas, setErrorVisitas] = useState("");
   const [loading, setLoading] = useState(true);
@@ -378,23 +291,14 @@ export default function InspectionsScreen({ navigation, route }) {
 
         // Cada apartado se carga por separado: si uno falla,
         // el otro se sigue mostrando.
-        const [zonasRes, bandejaRes, visitasRes, cambiosRes] =
+        const [zonasRes, bandejaRes, visitasRes] =
           await Promise.allSettled([
             getMisZonasActivasRequest(),
             getBandejaSolicitudesTerritorialesRequest(),
             getMisVisitasAsignadasRequest(),
-            getBandejaCambiosRequest(),
           ]);
 
         if (!activo) return;
-
-        setCambios(cambiosRes.status === "fulfilled" ? cambiosRes.value : []);
-        setErrorCambios(
-          cambiosRes.status === "rejected"
-            ? cambiosRes.reason?.message ??
-                "No se pudieron consultar las solicitudes de cambios."
-            : ""
-        );
 
         setZonas(zonasRes.status === "fulfilled" ? zonasRes.value : []);
         setSolicitudes(
@@ -470,14 +374,13 @@ export default function InspectionsScreen({ navigation, route }) {
     (v) => !v.ficha_id || v.estado_ficha === "devuelta"
   ).length;
 
+  // Primero las devueltas, luego las por capturar y al final las enviadas.
   const orden = (v) =>
     v.estado_ficha === "devuelta"
       ? 0
-      : v.ficha_id
-      ? 4e15
-      : v.fecha_visita
-        ? new Date(v.fecha_visita).getTime()
-        : 3e15;
+      : !v.ficha_id
+        ? 1
+        : 2;
 
   const textoZonas = zonas.length
     ? zonas.map((z) => z.nombre).join(", ")
@@ -522,7 +425,7 @@ export default function InspectionsScreen({ navigation, route }) {
 
         <View style={styles.tabs} accessibilityRole="tablist">
           {[
-            ["bandeja", "Solicitudes", conteo.pendientes + cambios.length],
+            ["bandeja", "Solicitudes", conteo.pendientes],
             ["asignados", "Asignados", visitasPendientes],
           ].map(([id, titulo, cantidad]) => {
             const activo = apartado === id;
@@ -632,47 +535,15 @@ export default function InspectionsScreen({ navigation, route }) {
               />
             )}
 
-            {/* ===== SOLICITUDES DE CAMBIOS ===== */}
-
-            <View style={styles.sectionRow}>
-              <Text style={styles.section}>Solicitudes de cambios</Text>
-              <Text style={styles.sectionCount}>{cambios.length}</Text>
-            </View>
-            <Text style={styles.intro}>
-              Clientes de tu zona que piden cambiar un meliponario ya aprobado.
-              Los cambios solo se aplican si los apruebas.
-            </Text>
-
-            {!!errorCambios && <Aviso texto={errorCambios} />}
-
-            {cambios.map((c) => (
-              <TarjetaCambio
-                key={String(c.solicitud_cambio_id)}
-                cambio={c}
-                onRevisar={() =>
-                  navigation.navigate("SolicitudCambio", {
-                    solicitudCambioId: c.solicitud_cambio_id,
-                  })
-                }
-              />
-            ))}
-
-            {!errorCambios && cambios.length === 0 && (
-              <Vacio
-                icono="panal"
-                titulo="Sin cambios pendientes"
-                texto="No hay solicitudes de cambios en tus zonas."
-              />
-            )}
           </View>
         ) : (
           <View style={styles.inner}>
             {/* ===== MELIPONARIOS ASIGNADOS ===== */}
 
             <Text style={styles.intro}>
-              Meliponarios que el coordinador de campo te asignó. Agenda la
-              visita (se le avisa al dueño) y, en el lugar, verifica sus datos
-              y llena el cuestionario técnico.
+              Meliponarios que el coordinador de campo te asignó para una
+              visita. En el lugar, llena el formulario técnico: puedes guardar
+              borrador y enviarlo cuando esté completo.
             </Text>
 
             {!!errorVisitas && <Aviso texto={errorVisitas} />}
@@ -683,9 +554,6 @@ export default function InspectionsScreen({ navigation, route }) {
                 <TarjetaAsignado
                   key={String(v.asignacion_id ?? `visita-${i}`)}
                   visita={v}
-                  onAgendar={() =>
-                    navigation.navigate("AgendarVisita", { visita: v, desdeFicha: false })
-                  }
                   onIniciar={() => navigation.navigate("FichaTecnica", { visita: v })}
                 />
               ))}
@@ -698,21 +566,6 @@ export default function InspectionsScreen({ navigation, route }) {
               />
             )}
 
-            {/* Solo en desarrollo: ver la encuesta sin una asignación real. */}
-            {__DEV__ && (
-              <TouchableOpacity
-                style={styles.devButton}
-                onPress={() =>
-                  navigation.navigate("FichaTecnica", { visita: VISITA_EJEMPLO })
-                }
-                accessibilityRole="button"
-              >
-                <Ionicons name="flask-outline" size={18} color={UI.action} />
-                <Text style={styles.devButtonText}>
-                  Ver encuesta de ejemplo (solo desarrollo)
-                </Text>
-              </TouchableOpacity>
-            )}
           </View>
         )}
       </ScrollView>
@@ -884,6 +737,14 @@ const styles = StyleSheet.create({
     borderRadius: 12,
   },
   badgeText: { fontSize: 12, fontWeight: "800", flexShrink: 1 },
+  chipsRow: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 12 },
+  tipoVisita: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 12,
+    backgroundColor: "#F1EEE6",
+  },
+  tipoVisitaText: { fontSize: 12, fontWeight: "800", color: UI.green },
 
   /* Agenda */
   agendaRow: {

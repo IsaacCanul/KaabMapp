@@ -24,7 +24,9 @@ import { MAX_FOTOS, MIN_FOTOS } from "../../config/fotos";
 import { eliminarImagenRemota } from "../../services/meliponarioRemotePhotos";
 
 // Teléfono de contacto público: 7 a 30 caracteres (regla del backend).
-const TELEFONO_VALIDO = /^[0-9+()\-\s]{7,30}$/;
+// El backend exige exactamente 10 dígitos (se aceptan espacios al escribir).
+const soloDigitos = (v) => String(v ?? "").replace(/\D/g, "");
+const TELEFONO_VALIDO = { test: (v) => /^\d{10}$/.test(soloDigitos(v)) };
 
 const MAX_IMAGES = MAX_FOTOS;
 
@@ -286,9 +288,9 @@ export default function RegisterStep1Screen({ navigation }) {
     if (pideContacto && !TELEFONO_VALIDO.test(telefono)) {
       aviso(
         "Teléfono de contacto",
-        "Escribe un teléfono de contacto de 7 a 30 caracteres " +
-        "(solo números, espacios, +, - y paréntesis). Es obligatorio " +
-        "para que tu meliponario aparezca en el mapa."
+        "Escribe un teléfono de contacto de 10 dígitos, por ejemplo " +
+        "985 123 4567. Es obligatorio para que tu meliponario aparezca " +
+        "en el mapa."
       );
       return;
     }
@@ -387,29 +389,14 @@ export default function RegisterStep1Screen({ navigation }) {
               placeholder="Ej. 985 123 4567"
               placeholderTextColor={COLORS.gray}
               keyboardType="phone-pad"
-              maxLength={30}
+              maxLength={14}
               style={styles.input}
               accessibilityLabel="Teléfono de contacto"
             />
 
-            <Text style={styles.label}>
-              Nombre del contacto (opcional)
-            </Text>
-
-            <TextInput
-              value={nombreContacto}
-              onChangeText={setNombreContacto}
-              placeholder={responsableNombre}
-              placeholderTextColor={COLORS.gray}
-              maxLength={180}
-              style={styles.input}
-              accessibilityLabel="Nombre del contacto"
-            />
-
             <Text style={styles.helpText}>
-              Se mostrarán en el mapa público cuando tu meliponario esté
-              aprobado. Pueden ser tuyos, de una cooperativa o de quien
-              atiende. Si no escribes un nombre, se usará el del responsable.
+              10 dígitos. Se mostrará en el mapa público cuando tu
+              meliponario esté aprobado y su ficha técnica también.
             </Text>
           </>
         )}

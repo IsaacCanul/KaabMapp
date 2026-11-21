@@ -61,7 +61,7 @@ function especies(d) {
     .map(
       (e) =>
         `${e.nombre_comun || e.nombre_cientifico || "Especie"}: ` +
-        `${Number(e.cantidad_cajas ?? 0)} cajas, ${Number(e.cantidad_jobones ?? 0)} jobones`
+        `${Number(e.cantidad_cajas ?? 0)} cajas, ${Number(e.cantidad_jobones ?? 0)} hobones`
     )
     .join("\n");
 }

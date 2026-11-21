@@ -412,11 +412,17 @@ export default function RegisterStep2Screen({
           return;
         }
 
-        const foundLocalidad =
+        const detectada =
           encontrarCoincidencia(
             availableLocalidades,
             address?.localidadCandidates
           );
+
+        // Si el punto sigue en el municipio ya elegido y no se
+        // reconoce la localidad, se conserva la que eligió la persona.
+        const foundLocalidad =
+          detectada ??
+          (municipio?.id === foundMunicipio.id ? localidad : null);
 
         setMunicipio(foundMunicipio);
 
@@ -472,7 +478,12 @@ export default function RegisterStep2Screen({
     setSelector(null);
     setMunicipio(item);
     setLocalidad(null);
-    setLocalidades([]);
+
+    // Si es el mismo municipio, la lista de localidades no se vuelve
+    // a cargar (depende del id), así que no hay que vaciarla.
+    if (item.id !== municipio?.id) {
+      setLocalidades([]);
+    }
 
     setPoint(null);
     setPreviewPoint(null);
@@ -651,25 +662,16 @@ export default function RegisterStep2Screen({
     setLocationSource("manual");
 
     /*
-     * Limpiamos datos administrativos anteriores
-     * para no asociar la ubicación nueva
-     * con una localidad equivocada.
+     * Se conservan el municipio y la localidad que ya estaban
+     * elegidos: la detección los reemplaza solo si encuentra
+     * otros en el catálogo.
      */
-    setMunicipio(null);
-    setLocalidad(null);
-
     updateDraft({
       latitude: coords.latitude,
       longitude: coords.longitude,
 
       locationAccuracy: null,
       locationSource: "manual",
-
-      municipioId: null,
-      municipio: "",
-
-      localidadId: null,
-      localidad: "",
     });
 
     setDetectionMessage(
@@ -725,9 +727,6 @@ export default function RegisterStep2Screen({
       setPoint(exactPoint);
       setPreviewPoint(null);
 
-      setMunicipio(null);
-      setLocalidad(null);
-
       setLocationAccuracy(
         coords.accuracy
       );
@@ -744,12 +743,6 @@ export default function RegisterStep2Screen({
           coords.accuracy,
 
         locationSource: "gps",
-
-        municipioId: null,
-        municipio: "",
-
-        localidadId: null,
-        localidad: "",
       });
 
       setDetectionMessage(

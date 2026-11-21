@@ -44,6 +44,7 @@ export default function FilterSelect({
   style,
   variant = "field",
   note,
+  searchable,
 }) {
   const insets = useSafeAreaInsets();
   const [abierto, setAbierto] = useState(false);
@@ -51,7 +52,7 @@ export default function FilterSelect({
 
   const elegida = options.find((o) => o.value === value) ?? options[0];
   const activo = Boolean(options[0]) && value !== options[0].value;
-  const conBuscador = options.length > 8;
+  const conBuscador = searchable ?? options.length > 8;
 
   const visibles = useMemo(() => {
     const q = normalizar(buscar);

@@ -1,19 +1,15 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import { supabase } from "../lib/supabase";
-import {
-  hayCambios,
-  prepararSolicitudCambioRequest,
-} from "./edicionAprobadosApi";
 
 
 /* =====================================================
-   PREGUNTAS DE LA FICHA TÉCNICA
-   Deben coincidir con public.ficha_tecnica_catalogo
-   (supabase/migrations/20261106000000_ficha_tecnica.sql).
+   PREGUNTAS DEL FORMULARIO TÉCNICO
+   Los «id» y los «value» son exactamente los que acepta el backend
+   (guardar_formulario_tecnico_detallado). No cambiarlos.
 
    tipo «multiple»: se pueden marcar varias casillas.
-   tipo «unica»: solo una opción.
+   tipo «sino»: Sí / No (se envía como booleano).
    otro: la opción pide escribir la respuesta.
    exclusiva: al marcarla se desmarcan las demás.
    visibleSi: la pregunta solo aparece con esa condición.
@@ -21,22 +17,22 @@ import {
 
 export const PREGUNTAS = [
   {
-    id: "techo",
+    id: "material_techo",
     titulo: "¿De qué está hecho el techo del meliponario?",
     tipo: "multiple",
     opciones: [
-      { value: "lamina_aluminio", label: "Lámina de aluminio" },
-      { value: "lamina_carton", label: "Lámina de cartón" },
-      { value: "lamina_plastico", label: "Lámina de plástico" },
+      { value: "aluminio", label: "Lámina de aluminio" },
+      { value: "carton", label: "Lámina de cartón" },
+      { value: "plastico", label: "Lámina de plástico" },
       { value: "concreto", label: "Concreto" },
       { value: "asbesto", label: "Asbesto" },
-      { value: "maderas", label: "Maderas" },
+      { value: "madera", label: "Madera" },
       { value: "palma_guano_zacate", label: "Palma de guano o zacate" },
       { value: "otro", label: "Otro", otro: true },
     ],
   },
   {
-    id: "piso",
+    id: "material_piso",
     titulo: "¿De qué está hecho el piso del meliponario?",
     tipo: "multiple",
     opciones: [
@@ -47,52 +43,49 @@ export const PREGUNTAS = [
     ],
   },
   {
-    id: "sella_tapa",
+    id: "sella_orilla_tapa",
     titulo: "¿Sella la orilla de la tapa de las cajas?",
-    tipo: "unica",
-    opciones: [
-      { value: "si", label: "Sí" },
-      { value: "no", label: "No" },
-    ],
+    tipo: "sino",
   },
   {
-    id: "material_sellado",
+    id: "material_sellado_tapa",
     titulo: "¿Con qué sella la orilla de las cajas?",
     tipo: "multiple",
-    visibleSi: (r) => tiene(r, "sella_tapa", "si"),
+    visibleSi: (r) => r.sella_orilla_tapa?.valor === true,
     opciones: [
-      { value: "propoleo", label: "Nada, ellas cierran con su propóleo", exclusiva: true },
+      { value: "propoleo_natural", label: "Nada, ellas cierran con su propóleo" },
       { value: "plastilina", label: "Plastilina" },
       { value: "cinta_adhesiva", label: "Cinta adhesiva" },
       { value: "otro", label: "Otro", otro: true },
     ],
   },
   {
-    id: "cubierta_bajo_tapa",
-    titulo:
-      "¿Utiliza acetato transparente o cartón debajo de la tapa para cubrir a las abejas?",
-    tipo: "unica",
+    id: "usa_material_bajo_tapa",
+    titulo: "¿Utiliza algún material debajo de la tapa para cubrir a las abejas?",
+    tipo: "sino",
+  },
+  {
+    id: "material_bajo_tapa",
+    titulo: "¿Qué material utiliza debajo de la tapa?",
+    tipo: "multiple",
+    visibleSi: (r) => r.usa_material_bajo_tapa?.valor === true,
     opciones: [
-      { value: "si", label: "Sí" },
-      { value: "no", label: "No" },
+      { value: "acetato", label: "Acetato transparente" },
+      { value: "carton", label: "Cartón" },
       { value: "otro", label: "Otro", otro: true },
     ],
   },
   {
-    id: "alimenta",
+    id: "alimenta_temporada",
     titulo:
       "¿Alimentan a las abejas en temporada de lluvias/nortes o cuando están débiles?",
-    tipo: "unica",
-    opciones: [
-      { value: "si", label: "Sí" },
-      { value: "no", label: "No" },
-    ],
+    tipo: "sino",
   },
+  // Independientes de la pregunta anterior: responder «No» no las oculta.
   {
-    id: "alimento_energetico",
+    id: "alimentacion_energetica",
     titulo: "¿Con qué alimentan a las abejas? (alimentación energética)",
     tipo: "multiple",
-    visibleSi: (r) => tiene(r, "alimenta", "si"),
     opciones: [
       { value: "jarabe_azucar", label: "Jarabe de azúcar" },
       { value: "fructosa", label: "Fructosa" },
@@ -103,91 +96,161 @@ export const PREGUNTAS = [
     ],
   },
   {
-    id: "alimento_proteico",
+    id: "alimentacion_proteica",
     titulo: "¿Con qué alimentan a las abejas? (alimentación proteica)",
     tipo: "multiple",
-    visibleSi: (r) => tiene(r, "alimenta", "si"),
     opciones: [
       { value: "soya", label: "Soya" },
       { value: "suero_leche", label: "Suero de leche" },
       { value: "torta_proteica", label: "Torta proteica" },
       { value: "polen_apis", label: "Polen de Apis" },
       { value: "otro", label: "Otro", otro: true },
-      { value: "ninguna", label: "Ninguna", exclusiva: true },
     ],
   },
   {
-    id: "cosecha",
+    id: "metodo_cosecha",
     titulo: "¿Con qué cosecha la miel?",
     tipo: "multiple",
     opciones: [
       { value: "jeringa", label: "Jeringa" },
-      { value: "manguera_bomba", label: "Manguera y bomba de vacío" },
+      { value: "manguera_bomba_vacio", label: "Manguera y bomba de vacío" },
       {
-        value: "escurrimiento",
-        label:
-          "Agujereando hobones/cajas y por escurrimiento hacia un recipiente",
+        value: "perforacion_escurrimiento",
+        label: "Agujereando hobones/cajas y por escurrimiento hacia un recipiente",
       },
       { value: "otro", label: "Otro", otro: true },
     ],
   },
 ];
 
-function tiene(respuestas, pregunta, opcion) {
-  return Boolean(respuestas?.[pregunta]?.seleccion?.includes(opcion));
-}
+// Nombre del campo «Otro» de cada pregunta en el backend.
+const CAMPO_OTRO = {
+  material_techo: "material_techo_otro",
+  material_piso: "material_piso_otro",
+  material_sellado_tapa: "material_sellado_tapa_otro",
+  material_bajo_tapa: "material_bajo_tapa_otro",
+  metodo_cosecha: "metodo_cosecha_otro",
+  alimentacion_energetica: "alimentacion_energetica_otro",
+  alimentacion_proteica: "alimentacion_proteica_otro",
+};
 
 export function preguntasVisibles(respuestas) {
-  return PREGUNTAS.filter((p) => !p.visibleSi || p.visibleSi(respuestas));
+  return PREGUNTAS.filter((p) => !p.visibleSi || p.visibleSi(respuestas ?? {}));
+}
+
+export function preguntaRespondida(pregunta, valor) {
+  return pregunta.tipo === "sino"
+    ? typeof valor?.valor === "boolean"
+    : Boolean(valor?.seleccion?.length);
 }
 
 
 /* =====================================================
-   VALIDAR Y ARMAR LO QUE SE ENVÍA
-   respuestas = { [pregunta]: { seleccion: [opciones], otro: "texto" } }
+   VALIDAR, ARMAR Y LEER
+   respuestas = { [id]: { seleccion: [..], otro: "texto" } | { valor: bool } }
+   especies   = [{ especie_id, nombre, cantidad_cajas, cantidad_jobones }]
 ===================================================== */
 
-export function validarFicha(respuestas) {
+export function validarFicha(respuestas, especies) {
   for (const p of preguntasVisibles(respuestas)) {
     const r = respuestas?.[p.id];
 
-    if (!r?.seleccion?.length) {
-      return `Falta responder: ${p.titulo}`;
-    }
+    if (!preguntaRespondida(p, r)) return `Falta responder: ${p.titulo}`;
 
-    if (r.seleccion.includes("otro")) {
+    if (p.tipo === "multiple" && r.seleccion.includes("otro")) {
       const texto = String(r.otro ?? "").trim();
-
       if (!texto) return `Escribe la respuesta de «Otro» en: ${p.titulo}`;
       if (texto.length > 300) return `«Otro» admite máximo 300 caracteres en: ${p.titulo}`;
     }
   }
 
+  if (!especies?.length) {
+    return "Registra al menos una especie observada con sus cajas u hobones.";
+  }
+
+  const sinColonias = especies.find(
+    (e) => Number(e.cantidad_cajas || 0) + Number(e.cantidad_jobones || 0) <= 0
+  );
+  if (sinColonias) {
+    return `Indica al menos una caja tecnificada o un hobón para ${sinColonias.nombre ?? "cada especie"}.`;
+  }
+
   return null;
 }
 
-function construirRespuestas(respuestas) {
-  return preguntasVisibles(respuestas).flatMap((p) =>
-    (respuestas[p.id]?.seleccion ?? []).map((opcion) => ({
-      pregunta: p.id,
-      opcion,
-      texto_otro:
-        opcion === "otro" ? String(respuestas[p.id].otro ?? "").trim() : null,
-    }))
-  );
+export function construirDatosFicha(respuestas, especies, observaciones) {
+  const visibles = new Set(preguntasVisibles(respuestas).map((p) => p.id));
+  const datos = {};
+
+  for (const p of PREGUNTAS) {
+    const r = respuestas?.[p.id];
+
+    if (p.tipo === "sino") {
+      datos[p.id] = typeof r?.valor === "boolean" ? r.valor : null;
+      continue;
+    }
+
+    const seleccion = visibles.has(p.id) ? [...new Set(r?.seleccion ?? [])] : [];
+    datos[p.id] = seleccion;
+
+    const campo = CAMPO_OTRO[p.id];
+    if (campo) {
+      datos[campo] = seleccion.includes("otro")
+        ? String(r?.otro ?? "").trim() || null
+        : null;
+    }
+  }
+
+  datos.especies = (especies ?? []).map((e) => ({
+    especie_id: e.especie_id,
+    cantidad_cajas: Math.max(0, Math.trunc(Number(e.cantidad_cajas) || 0)),
+    cantidad_jobones: Math.max(0, Math.trunc(Number(e.cantidad_jobones) || 0)),
+  }));
+
+  datos.observaciones_generales = String(observaciones ?? "").trim() || null;
+
+  return datos;
 }
 
-function desdeServidor(lista = []) {
+// Convierte lo que devuelve obtener_formulario_tecnico al formato de la pantalla.
+export function desdeFormularioServidor(formulario) {
+  const visita = formulario?.visita ?? {};
   const respuestas = {};
 
-  for (const r of lista) {
+  for (const id of ["sella_orilla_tapa", "usa_material_bajo_tapa", "alimenta_temporada"]) {
+    if (typeof visita[id] === "boolean") respuestas[id] = { valor: visita[id] };
+  }
+
+  for (const r of formulario?.respuestas ?? []) {
     const actual = respuestas[r.pregunta] ?? { seleccion: [], otro: "" };
     actual.seleccion.push(r.opcion);
-    if (r.opcion === "otro") actual.otro = r.texto_otro ?? "";
+    if (r.opcion === "otro") actual.otro = r.respuesta_otro ?? "";
     respuestas[r.pregunta] = actual;
   }
 
-  return respuestas;
+  for (const a of formulario?.alimentacion ?? []) {
+    const id = a.tipo === "energetica" ? "alimentacion_energetica" : "alimentacion_proteica";
+    const actual = respuestas[id] ?? { seleccion: [], otro: "" };
+    actual.seleccion.push(a.opcion);
+    if (a.opcion === "otro") actual.otro = a.detalle_otro ?? "";
+    respuestas[id] = actual;
+  }
+
+  const especies = (formulario?.especies ?? []).map((e) => ({
+    especie_id: e.especie_id,
+    nombre: e.nombre_comun || e.nombre_cientifico || "Especie",
+    nombre_cientifico: e.nombre_cientifico ?? "",
+    cantidad_cajas: Number(e.cantidad_cajas ?? 0),
+    cantidad_jobones: Number(e.cantidad_jobones ?? 0),
+  }));
+
+  return {
+    respuestas,
+    especies,
+    observaciones: visita.observaciones_generales ?? "",
+    estado: visita.estado ?? null,
+    revisiones: formulario?.revisiones ?? [],
+  };
 }
 
 
@@ -198,61 +261,96 @@ function desdeServidor(lista = []) {
 const esFaltaBackend = (error) =>
   error?.code === "PGRST202" || error?.code === "42883";
 
-function mensajeFaltaBackend(error) {
+function errorLegible(error, accion) {
   if (esFaltaBackend(error)) {
-    return new Error(
-      "El envío de la ficha técnica todavía no está instalado en Supabase. " +
-      "Tus respuestas quedan guardadas en este teléfono."
-    );
+    return new Error(`${accion}: el servidor todavía no tiene disponible esta función.`);
   }
-
-  return error;
+  return new Error(error?.message || `${accion}: no se pudo completar.`);
 }
 
-/**
- * Meliponarios que el coordinador de campo asignó al trabajador actual,
- * cada uno con su fecha de visita agendada y su ficha si ya se envió.
- * La lista viene de mis_visitas_tecnicas_asignadas (ya existe en el
- * backend); la agenda (mi_agenda_visitas) y las fichas
- * (mis_fichas_tecnicas) son propuestas.
- */
+// Formulario guardado en el servidor (borrador, enviado, devuelto o aprobado).
+export async function obtenerFichaTecnicaRequest(visitaTecnicaId) {
+  if (!visitaTecnicaId) return null;
+  const { data, error } = await supabase.rpc("obtener_formulario_tecnico", {
+    p_visita_tecnica_id: visitaTecnicaId,
+  });
+  if (error) throw errorLegible(error, "Cargar el formulario técnico");
+  return data ? desdeFormularioServidor(data) : null;
+}
+
+// Guarda el borrador en el servidor. Devuelve el id del formulario.
+export async function guardarBorradorServidorRequest(
+  asignacionId,
+  { respuestas, especies, observaciones }
+) {
+  const { data, error } = await supabase.rpc("guardar_formulario_tecnico_detallado", {
+    p_asignacion_id: asignacionId,
+    p_datos: construirDatosFicha(respuestas, especies, observaciones),
+  });
+  if (error) throw errorLegible(error, "Guardar el borrador");
+  return data;
+}
+
+// Guarda y envía el formulario al coordinador de campo.
+export async function enviarFichaTecnicaRequest(asignacionId, captura) {
+  const problema = validarFicha(captura.respuestas, captura.especies);
+  if (problema) throw new Error(problema);
+
+  const visitaId = await guardarBorradorServidorRequest(asignacionId, captura);
+
+  const { error } = await supabase.rpc("enviar_formulario_tecnico_detallado", {
+    p_visita_tecnica_id: visitaId,
+  });
+  if (error) throw errorLegible(error, "Enviar el formulario");
+
+  await borrarBorradorFicha(asignacionId);
+  return visitaId;
+}
+
+// Estado del formulario técnico en el backend:
+// borrador | enviada | en_revision | correccion | aprobada.
+const ESTADO_FICHA = {
+  borrador: "borrador",
+  enviada: "enviada",
+  en_revision: "enviada",
+  correccion: "devuelta",
+  aprobada: "aprobada",
+};
+
+export const TIPOS_VISITA = {
+  levantamiento_tecnico: "Primera visita (levantamiento técnico)",
+  correccion_datos: "Visita de corrección de datos",
+  seguimiento: "Visita de seguimiento",
+};
+
 export async function getMisVisitasAsignadasRequest() {
-  const [visitasRes, fichasRes, agendaRes] = await Promise.all([
-    supabase.rpc("mis_visitas_tecnicas_asignadas", {}),
-    supabase.rpc("mis_fichas_tecnicas"),
-    supabase.rpc("mi_agenda_visitas"),
-  ]);
-
-  if (visitasRes.error) throw visitasRes.error;
-
-  const porAsignacion = (res, campo = "asignacion_id") =>
-    new Map((res.error ? [] : res.data ?? []).map((f) => [String(f[campo]), f]));
-
-  const fichas = porAsignacion(fichasRes);
-  const agenda = porAsignacion(agendaRes);
-
-  const visitas = (Array.isArray(visitasRes.data) ? visitasRes.data : []).map(
-    (v) => {
-      const ficha = fichas.get(String(v.asignacion_id));
-      const cita = agenda.get(String(v.asignacion_id));
-      return {
-        ...v,
-        ficha_id: ficha?.ficha_id ?? null,
-        fecha_inspeccion: ficha?.fecha_inspeccion ?? null,
-        // Validación del coordinador: enviada | devuelta | aprobada.
-        estado_ficha: ficha ? ficha.estado ?? "enviada" : null,
-        comentario_coordinador: ficha?.comentario_coordinador ?? null,
-        fecha_visita: cita?.fecha_visita ?? null,
-      };
-    }
+  let { data, error } = await supabase.rpc(
+    "mis_visitas_tecnicas_trabajador_detalle"
   );
 
-  return {
-    visitas,
-    // false = el backend aún no tiene la ficha técnica instalada.
-    fichaDisponible: !fichasRes.error || !esFaltaBackend(fichasRes.error),
-    agendaDisponible: !agendaRes.error || !esFaltaBackend(agendaRes.error),
-  };
+  // Respaldo: lista básica sin estado del formulario.
+  if (error && esFaltaBackend(error)) {
+    ({ data, error } = await supabase.rpc("mis_visitas_tecnicas_asignadas", {}));
+  }
+
+  if (error) throw error;
+
+  const visitas = (Array.isArray(data) ? data : []).map((v) => {
+    const estado = v.estado_formulario ?? null;
+    return {
+      ...v,
+      tipo_visita: v.tipo_visita ?? "levantamiento_tecnico",
+      visita_tecnica_id: v.visita_tecnica_id ?? null,
+      estado_formulario: estado,
+      // Compatibilidad con las pantallas: null = sin capturar.
+      ficha_id: estado && estado !== "borrador" ? v.visita_tecnica_id : null,
+      estado_ficha: estado ? ESTADO_FICHA[estado] ?? estado : null,
+      comentario_coordinador: v.comentario_correccion ?? null,
+      fecha_visita: null,
+    };
+  });
+
+  return { visitas, fichaDisponible: true, agendaDisponible: false };
 }
 
 
@@ -311,67 +409,6 @@ export function formatearFechaHora(valor) {
     hour: "2-digit",
     minute: "2-digit",
   });
-}
-
-
-export async function obtenerFichaTecnicaRequest(asignacionId) {
-  const { data, error } = await supabase.rpc("obtener_ficha_tecnica", {
-    p_asignacion_id: asignacionId,
-  });
-
-  if (error) throw mensajeFaltaBackend(error);
-  if (!data) return null;
-
-  return {
-    observaciones: data.observaciones ?? "",
-    fechaInspeccion: data.fecha_inspeccion ?? null,
-    respuestas: desdeServidor(data.respuestas),
-  };
-}
-
-/**
- * Envía la ficha técnica.
- * verificacion = { estado: "sin_cambios" | "con_correcciones", draft }
- * Con correcciones, primero se preparan (datos y fotos nuevas) y la
- * ficha las aplica al meliponario al guardarse.
- */
-export async function guardarFichaTecnicaRequest(
-  asignacionId,
-  respuestas,
-  observaciones,
-  verificacion,
-  { onPhotosProgress } = {}
-) {
-  const problema = validarFicha(respuestas);
-  if (problema) throw new Error(problema);
-
-  if (!verificacion?.estado) {
-    throw new Error("Primero verifica los datos del meliponario.");
-  }
-
-  let solicitudCambioId = null;
-
-  if (verificacion.estado === "con_correcciones" && hayCambios(verificacion.draft)) {
-    solicitudCambioId = await prepararSolicitudCambioRequest(
-      verificacion.draft,
-      "Correcciones de la verificación en la visita técnica",
-      { onPhotosProgress }
-    );
-  }
-
-  const { data, error } = await supabase.rpc("guardar_ficha_tecnica", {
-    p_asignacion_id: asignacionId,
-    p_respuestas: construirRespuestas(respuestas),
-    p_observaciones: String(observaciones ?? "").trim() || null,
-    p_solicitud_cambio_id: solicitudCambioId,
-  });
-
-  if (error) throw mensajeFaltaBackend(error);
-
-  await borrarBorradorFicha(asignacionId);
-  await borrarVerificacionLocal(asignacionId);
-
-  return data;
 }
 
 

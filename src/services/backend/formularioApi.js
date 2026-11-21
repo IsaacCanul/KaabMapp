@@ -319,7 +319,17 @@ export async function guardarContactoRequest(
   // Sin teléfono no se guarda nada: el meliponario sigue privado.
   if (!tel) return null;
 
-  // Flujo nuevo (propuesta 20261110, sección 9.6): sin autorizaciones y
+  // Backend actual: teléfono público de exactamente 10 dígitos.
+  const digitos = tel.replace(/\D/g, "");
+  const { error: errorTel } = await supabase.rpc(
+    "cliente_actualizar_telefono_contacto",
+    { p_meliponario_id: meliponarioId, p_telefono: digitos }
+  );
+
+  if (!errorTel) return digitos;
+  if (errorTel.code !== "PGRST202" && errorTel.code !== "42883") throw errorTel;
+
+  // Flujo anterior (propuesta 20261110, sección 9.6): sin autorizaciones y
   // con nombre opcional. Si el backend aún no la tiene, se usa la actual.
   const { data: nuevo, error: errorNuevo } = await supabase.rpc(
     "guardar_contacto_meliponario",

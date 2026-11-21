@@ -1,8 +1,9 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 
 import {
   ActivityIndicator,
   Alert,
+  Image,
   Modal,
   Platform,
   ScrollView,
@@ -18,9 +19,13 @@ import { Ionicons } from "@expo/vector-icons";
 
 import { useAuth } from "../../context/AuthContext";
 import {
+  obtenerSolicitudBasicaRequest,
   resolverSolicitudTerritorialRequest,
   tomarSolicitudTerritorialRequest,
 } from "../../services/territorialApi";
+import KaabMapMap from "../../components/Mapa";
+import PhotoViewer from "../../components/PhotoViewer";
+import BeeIcon from "../../components/BeeIcons";
 import {
   COLORS,
   actividades,
@@ -41,12 +46,11 @@ const DECISIONES = {
   aprobar: {
     titulo: "Aprobar solicitud",
     aviso:
-      "Al confirmar se aprobará la solicitud y se publicará su ficha con " +
-      "los datos revisados. Las observaciones de revisión permanecerán privadas.",
+      "Al confirmar se aprobará el registro básico. El meliponario seguirá " +
+      "privado: se publica hasta que el coordinador apruebe su ficha técnica.",
     exito:
-      "La solicitud fue aprobada y el coordinador de campo ya puede verla. " +
-      "Cuando te asigne el meliponario, aparecerá en «Meliponarios asignados» " +
-      "para que agendes la visita.",
+      "La solicitud fue aprobada. El coordinador de campo puede programar " +
+      "la primera visita técnica; cuando la asigne, aparecerá en «Asignados».",
   },
   solicitar_correccion: {
     titulo: "Solicitar correcciones",
@@ -105,6 +109,30 @@ export default function SolicitudFichaScreen({ navigation, route }) {
     ["enviada", "en_revision"].includes(solicitud.estado);
   const enRevision = solicitud.estado === "en_revision" && soyRevisor;
   const todoValidado = checks.every(Boolean);
+
+  // Detalle completo (especies, ubicación y fotos) cuando ya la tomó.
+  const [detalle, setDetalle] = useState(null);
+  const [cargandoDetalle, setCargandoDetalle] = useState(false);
+  const [errorDetalle, setErrorDetalle] = useState("");
+  const [foto, setFoto] = useState(null);
+
+  useEffect(() => {
+    if (!enRevision) return undefined;
+    let activo = true;
+    setCargandoDetalle(true);
+    setErrorDetalle("");
+    obtenerSolicitudBasicaRequest(solicitud.solicitud_id)
+      .then((d) => activo && setDetalle(d))
+      .catch((e) => activo && setErrorDetalle(e?.message ?? "No se pudo cargar el detalle."))
+      .finally(() => activo && setCargandoDetalle(false));
+    return () => {
+      activo = false;
+    };
+  }, [enRevision, solicitud.solicitud_id]);
+
+  const mel = detalle?.meliponario ?? {};
+  const ubicacion = detalle?.ubicacion;
+  const fotos = (detalle?.imagenes ?? []).filter((i) => i.uri);
 
   /* TOMAR SOLICITUD */
 
@@ -211,14 +239,115 @@ export default function SolicitudFichaScreen({ navigation, route }) {
           />
         </View>
 
-        <View style={styles.note}>
-          <Ionicons name="information-circle-outline" size={20} color={COLORS.green} />
-          <Text style={styles.noteText}>
-            Las especies, la ubicación en el mapa y las fotografías aún no
-            están disponibles para revisores en la app. Consúltalas en el
-            panel web antes de decidir.
-          </Text>
-        </View>
+        {!enRevision && (
+          <View style={styles.note}>
+            <Ionicons name="information-circle-outline" size={20} color={COLORS.green} />
+            <Text style={styles.noteText}>
+              Al tomar la solicitud verás todos los datos: descripción,
+              contacto, especies, ubicación y fotografías.
+            </Text>
+          </View>
+        )}
+
+        {enRevision && cargandoDetalle && (
+          <ActivityIndicator color={COLORS.green} style={{ marginTop: 20 }} />
+        )}
+
+        {!!errorDetalle && (
+          <View style={styles.errorBox}>
+            <Ionicons name="alert-circle-outline" size={20} color={COLORS.red} />
+            <Text style={styles.errorText}>{errorDetalle}</Text>
+          </View>
+        )}
+
+        {detalle && (
+          <>
+            <Text style={styles.section}>Datos del meliponario</Text>
+            <View style={styles.infoBox}>
+              <Dato
+                label="Cliente"
+                value={[detalle.cliente?.nombre, detalle.cliente?.apellidos].filter(Boolean).join(" ")}
+              />
+              <Dato
+                label="Lugar"
+                value={[detalle.localidad?.nombre, detalle.localidad?.municipio].filter(Boolean).join(", ")}
+              />
+              <Dato label="Descripción" value={mel.descripcion} />
+              <Dato label="Referencia de ubicación" value={mel.referencia_ubicacion} />
+              <Dato label="Teléfono de contacto" value={mel.telefono_contacto_publico} />
+              <Dato label="Actividades" value={actividades(mel.categoria_marcador)} />
+              {!!detalle.solicitud?.observaciones_cliente && (
+                <Dato label="Comentario del cliente" value={detalle.solicitud.observaciones_cliente} />
+              )}
+            </View>
+
+            <Text style={styles.section}>Especies declaradas</Text>
+            {(detalle.especies ?? []).length === 0 ? (
+              <Text style={styles.sectionHelp}>No declaró especies.</Text>
+            ) : (
+              detalle.especies.map((e, i) => (
+                <View key={`${e.nombre_cientifico}-${i}`} style={styles.especie}>
+                  <View style={styles.especieIcon}>
+                    <BeeIcon name="abeja" size={24} color={COLORS.primary} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.especieNombre}>{e.nombre_comun || e.nombre_cientifico}</Text>
+                    <Text style={styles.especieCientifico}>{e.nombre_cientifico}</Text>
+                  </View>
+                  <View style={styles.especieCantidades}>
+                    <Text style={styles.especieCantidad}>{e.cantidad_cajas ?? 0} cajas</Text>
+                    <Text style={styles.especieCantidad}>{e.cantidad_jobones ?? 0} hobones</Text>
+                  </View>
+                </View>
+              ))
+            )}
+
+            <Text style={styles.section}>Ubicación</Text>
+            {ubicacion ? (
+              <>
+                <View style={styles.mapa}>
+                  <KaabMapMap
+                    mode="registro"
+                    selected={{ latitude: ubicacion.latitud, longitude: ubicacion.longitud }}
+                    centerOn={{ latitude: ubicacion.latitud, longitude: ubicacion.longitud, zoom: 15 }}
+                  />
+                </View>
+                <Text style={styles.sectionHelp}>
+                  {Number(ubicacion.latitud).toFixed(5)}, {Number(ubicacion.longitud).toFixed(5)} ·{" "}
+                  {ubicacion.metodo_captura === "gps" ? "tomada con GPS" : "marcada en el mapa"}
+                  {ubicacion.precision_metros != null ? ` (±${Math.round(ubicacion.precision_metros)} m)` : ""}
+                </Text>
+              </>
+            ) : (
+              <Text style={styles.sectionHelp}>No registró ubicación.</Text>
+            )}
+
+            <Text style={styles.section}>Fotografías ({fotos.length})</Text>
+            {fotos.length === 0 ? (
+              <Text style={styles.sectionHelp}>
+                {(detalle.imagenes ?? []).length
+                  ? "No se pudieron abrir las fotografías."
+                  : "No subió fotografías."}
+              </Text>
+            ) : (
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.fotos}>
+                {fotos.map((f, i) => (
+                  <TouchableOpacity
+                    key={f.id}
+                    onPress={() => setFoto(i)}
+                    accessibilityRole="imagebutton"
+                    accessibilityLabel={`Ampliar fotografía ${i + 1}`}
+                  >
+                    <Image source={{ uri: f.uri }} style={styles.foto} />
+                    {!!f.descripcion && (
+                      <Text style={styles.fotoTexto} numberOfLines={2}>{f.descripcion}</Text>
+                    )}
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+            )}
+          </>
+        )}
 
         {/* FLUJO DE REVISIÓN */}
 
@@ -320,6 +449,14 @@ export default function SolicitudFichaScreen({ navigation, route }) {
           </View>
         )}
       </ScrollView>
+
+      <PhotoViewer
+        visible={foto !== null}
+        photos={fotos.map((f) => f.uri)}
+        captions={fotos.map((f) => f.descripcion ?? "")}
+        initialIndex={foto ?? 0}
+        onClose={() => setFoto(null)}
+      />
 
       {/* COMENTARIO DE LA DECISIÓN */}
 
@@ -444,6 +581,32 @@ const styles = StyleSheet.create({
   noteText: { flex: 1, fontSize: 13, lineHeight: 19, color: "#253C30" },
 
   section: { fontSize: 18, fontWeight: "900", color: COLORS.green, marginTop: 24 },
+  especie: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    marginTop: 10,
+    padding: 12,
+    borderRadius: 18,
+    backgroundColor: COLORS.white,
+    boxShadow: "0px 4px 14px rgba(6, 73, 46, 0.10)",
+  },
+  especieIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    backgroundColor: COLORS.softGreen,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  especieNombre: { fontSize: 15, fontWeight: "900", color: COLORS.green },
+  especieCientifico: { fontSize: 12, fontStyle: "italic", color: COLORS.gray, marginTop: 1 },
+  especieCantidades: { alignItems: "flex-end", gap: 2 },
+  especieCantidad: { fontSize: 12, fontWeight: "800", color: "#253C30" },
+  mapa: { height: 220, borderRadius: 18, overflow: "hidden", marginTop: 10 },
+  fotos: { gap: 10, paddingVertical: 10 },
+  foto: { width: 150, height: 150, borderRadius: 16, backgroundColor: COLORS.softGreen },
+  fotoTexto: { width: 150, fontSize: 12, color: COLORS.gray, marginTop: 4 },
   sectionHelp: { fontSize: 13, color: COLORS.gray, marginTop: 4, marginBottom: 10 },
   check: {
     flexDirection: "row",

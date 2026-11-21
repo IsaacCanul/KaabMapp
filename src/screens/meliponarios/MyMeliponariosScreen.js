@@ -1,5 +1,6 @@
 import React, {
   useCallback,
+  useEffect,
   useMemo,
   useState,
 } from "react";
@@ -46,25 +47,22 @@ import {
 } from "../../services/backend/formularioApi";
 
 import {
-  abrirAprobadoComoClienteRequest,
-  cambioEnRevision,
-  getMisSolicitudesCambioRequest,
-} from "../../services/edicionAprobadosApi";
-
-import {
   getMeliponarioPhotos,
 } from "../../services/meliponarioPhotos";
-
-import {
-  formatearFechaHora,
-  getMisVisitasProgramadasRequest,
-} from "../../services/fichaTecnicaApi";
 
 import {
   migrarFotosAnteriores,
 } from "../../services/migrarFotosAnteriores";
 
 import ModernHeader from "../../components/ModernHeader";
+import FilterSelect from "../../components/FilterSelect";
+import {
+  ESTADOS_OPERATIVOS,
+  cambiarEstadoOperativoRequest,
+  infoEstadoOperativo,
+  obtenerCorreccionRequest,
+  solicitarDesactivacionRequest,
+} from "../../services/meliponarioClienteApi";
 import BeeIcon, { HexDot } from "../../components/BeeIcons";
 
 const C = {
@@ -100,15 +98,19 @@ function RequisitosPublicacion({ item, aprobado, onAgregarContacto }) {
     );
   }
 
+  // La ficha técnica aprobada no se puede consultar desde la cuenta del
+  // cliente; se confirma cuando el backend publica el meliponario.
   const requisitos = [
-    ["Registro aprobado", aprobado],
-    ["Visita técnica aprobada y meliponario activo", item.estado_operativo === "activo"],
-    ["Teléfono de contacto", Boolean(String(item.telefono_contacto_publico ?? "").trim())],
+    ["Registro básico aprobado", aprobado],
+    ["Ficha técnica aprobada por el coordinador", item.visibilidad === "publico"],
+    ["Teléfono de contacto (10 dígitos)", /^\d{10}$/.test(String(item.telefono_contacto_publico ?? ""))],
     ["Ubicación GPS", Boolean(item.tiene_ubicacion)],
+    ["En operación (no «fuera de operación»)", item.estado_operativo !== "fuera_de_operacion"],
   ];
 
   const listos = requisitos.filter(([, ok]) => ok).length;
   const faltaTelefono = !requisitos[2][1];
+  const faltaFicha = !requisitos[1][1];
 
   return (
     <View style={styles.requisitos}>
@@ -141,6 +143,14 @@ function RequisitosPublicacion({ item, aprobado, onAgregarContacto }) {
         </View>
       ))}
 
+      {faltaFicha && (
+        <Text style={styles.requisitoNota}>
+          Después de la aprobación, el coordinador de campo agenda una visita
+          técnica. Cuando apruebe la ficha técnica y se cumpla lo demás, tu
+          meliponario aparecerá en el mapa.
+        </Text>
+      )}
+
       {faltaTelefono && (
         <TouchableOpacity
           onPress={onAgregarContacto}
@@ -157,53 +167,6 @@ function RequisitosPublicacion({ item, aprobado, onAgregarContacto }) {
   );
 }
 
-
-/* Estado de la última solicitud de cambios de un aprobado. */
-function EstadoCambios({ solicitud }) {
-  if (!solicitud) return null;
-
-  const fecha = (f) =>
-    f ? new Date(f).toLocaleDateString("es-MX", { day: "numeric", month: "short" }) : "";
-
-  let icono = "time-outline";
-  let color = "#926000";
-  let fondo = "#FFF6DF";
-  let texto = `Cambios en revisión desde el ${fecha(solicitud.fecha_envio ?? solicitud.fecha_solicitud)}. Tu meliponario se sigue mostrando como estaba.`;
-
-  if (solicitud.estado === "aprobada") {
-    icono = "checkmark-circle-outline";
-    color = "#257849";
-    fondo = "#E5F3DF";
-    texto = `Tus últimos cambios se aprobaron el ${fecha(solicitud.fecha_resolucion)}.`;
-  } else if (solicitud.estado === "rechazada") {
-    icono = "close-circle-outline";
-    color = C.red;
-    fondo = "#FFF0F0";
-    texto =
-      `Tus últimos cambios no se aprobaron` +
-      (solicitud.comentario_revisor ? `: «${solicitud.comentario_revisor}»` : ".") +
-      " Puedes enviar una nueva solicitud.";
-  } else if (solicitud.estado !== "pendiente" && solicitud.estado !== "en_revision") {
-    return null;
-  }
-
-  return (
-    <View
-      style={{
-        flexDirection: "row",
-        gap: 8,
-        alignItems: "flex-start",
-        backgroundColor: fondo,
-        borderRadius: 12,
-        padding: 10,
-        marginTop: 10,
-      }}
-    >
-      <Ionicons name={icono} size={18} color={color} />
-      <Text style={{ flex: 1, fontSize: 13, lineHeight: 18, color }}>{texto}</Text>
-    </View>
-  );
-}
 
 function mostrarAviso(titulo, mensaje) {
   if (Platform.OS === "web") {
@@ -397,10 +360,6 @@ export default function MyMeliponariosScreen({
   const [registros, setRegistros] = useState([]);
   const [portadas, setPortadas] = useState({});
   const [fotosAntiguas, setFotosAntiguas] = useState({});
-  // Última solicitud de cambios de cada meliponario aprobado.
-  const [cambios, setCambios] = useState({});
-  // Visita técnica programada de cada meliponario (si hay).
-  const [visitas, setVisitas] = useState({});
   const [filtro, setFiltro] = useState("todos");
   const [cargando, setCargando] = useState(true);
   const [ocupado, setOcupado] = useState(null);
@@ -437,22 +396,6 @@ export default function MyMeliponariosScreen({
           if (!activo) return;
 
           setRegistros(lista);
-
-          // Si falla, las tarjetas se muestran sin ese estado.
-          getMisSolicitudesCambioRequest()
-            .then((porId) => activo && setCambios(porId))
-            .catch(() => {});
-
-          getMisVisitasProgramadasRequest()
-            .then((lista) => {
-              if (!activo) return;
-              const porId = {};
-              for (const v of lista) {
-                if (v.fecha_visita) porId[String(v.meliponario_id)] = v;
-              }
-              setVisitas(porId);
-            })
-            .catch(() => {});
 
           const fotosPorRegistro =
             await Promise.all(
@@ -765,58 +708,82 @@ export default function MyMeliponariosScreen({
   };
 
   /* ===================================
-     SOLICITAR CAMBIOS A UN MELIPONARIO APROBADO
-     Abre el mismo formulario del registro; al final se envía
-     una solicitud de cambios que revisa un trabajador de campo.
-     El meliponario no cambia hasta que se aprueba.
-  =================================== */
-
-  const editarAprobado = async (item) => {
-    if (ocupado !== null) return;
-
-    setOcupado(item.id);
-
-    try {
-      const draft = await abrirAprobadoComoClienteRequest(item.id);
-
-      if (draft.latitude == null || draft.longitude == null) {
-        throw new Error(
-          "No se recuperaron las coordenadas del meliponario. " +
-          "Para no sobrescribir la ubicación, no se abrirá la edición."
-        );
-      }
-
-      if (typeof replaceDraft === "function") {
-        replaceDraft(draft);
-      } else {
-        resetDraft();
-        updateDraft(draft);
-      }
-
-      navigation.navigate("RegisterStep1");
-    } catch (err) {
-      mostrarAviso(
-        "No se pudo abrir la edición",
-        err?.message ?? "Error inesperado."
-      );
-    } finally {
-      setOcupado(null);
-    }
-  };
-
-  /* ===================================
      CONTACTO PÚBLICO DE UN APROBADO SIN TELÉFONO
      (el teléfono es obligatorio para publicar)
   =================================== */
 
   const [contacto, setContacto] = useState(null);
 
+  // Motivo de corrección del registro básico, por meliponario.
+  const [correcciones, setCorrecciones] = useState({});
+
+  useEffect(() => {
+    let activo = true;
+    const pendientes = registros.filter(
+      (i) => estadoSolicitud(i) === "correccion" && correcciones[String(i.id)] === undefined
+    );
+    for (const item of pendientes) {
+      obtenerCorreccionRequest(item.id).then((texto) => {
+        if (activo) setCorrecciones((c) => ({ ...c, [String(item.id)]: texto }));
+      });
+    }
+    return () => {
+      activo = false;
+    };
+  }, [registros]);
+
+  // Estado operativo (activo, inactivo, suspendido, fuera de operación).
+  const cambiarEstado = async (item, estado) => {
+    if (estado === item.estado_operativo) return;
+    const info = infoEstadoOperativo(estado);
+    const ok = await confirmar(
+      "Cambiar estado",
+      estado === "fuera_de_operacion"
+        ? `«${item.nombre}» quedará como «${info.label}» y no se mostrará en el mapa público. ¿Continuar?`
+        : `«${item.nombre}» quedará como «${info.label}». ¿Continuar?`
+    );
+    if (!ok) return;
+
+    setOcupado(item.id);
+    try {
+      await cambiarEstadoOperativoRequest(item.id, estado);
+      mostrarAviso("Estado actualizado", `Ahora aparece como «${info.label}».`);
+      recargar();
+    } catch (err) {
+      mostrarAviso("No se pudo cambiar el estado", err?.message ?? "Inténtalo de nuevo.");
+    } finally {
+      setOcupado(null);
+    }
+  };
+
+  // Solicitud de baja (la resuelve el administrador general).
+  const [baja, setBaja] = useState(null);
+
+  const enviarBaja = async () => {
+    setBaja((b) => ({ ...b, guardando: true, error: "" }));
+    try {
+      await solicitarDesactivacionRequest(baja.item.id, baja.motivo);
+      setBaja(null);
+      mostrarAviso(
+        "Solicitud enviada",
+        "El administrador revisará tu solicitud de baja y te avisaremos la decisión."
+      );
+      recargar();
+    } catch (err) {
+      setBaja((b) => ({
+        ...b,
+        guardando: false,
+        error: err?.message ?? "No se pudo enviar la solicitud.",
+      }));
+    }
+  };
+
   const guardarContacto = async () => {
     const telefono = String(contacto?.telefono ?? "").trim();
     const nombre = String(contacto?.nombre ?? "").trim();
 
-    if (!/^[0-9+()\-\s]{7,30}$/.test(telefono)) {
-      setContacto((c) => ({ ...c, error: "Escribe un teléfono de 7 a 30 caracteres." }));
+    if (!/^\d{10}$/.test(telefono.replace(/\D/g, ""))) {
+      setContacto((c) => ({ ...c, error: "Escribe un teléfono de 10 dígitos." }));
       return;
     }
 
@@ -970,7 +937,7 @@ export default function MyMeliponariosScreen({
             <View style={{ flex: 1 }}>
               <Text style={styles.newTitle}>Registrar meliponario</Text>
               <Text style={styles.newText}>
-                Agrega tus jobones o cajas, especies y fotos.
+                Agrega tus hobones o cajas, especies y fotos.
               </Text>
             </View>
             <View style={styles.newPlus}>
@@ -1014,8 +981,6 @@ export default function MyMeliponariosScreen({
             const puedeEditar = editable(item);
             const portada = portadas[String(item.id)];
             const aprobado = estadoSolicitud(item) === "aprobada";
-            const visita = visitas[String(item.id)];
-            const enCambios = cambioEnRevision(cambios[String(item.id)]);
 
             return (
               <View key={String(item.id)} style={styles.card}>
@@ -1072,25 +1037,21 @@ export default function MyMeliponariosScreen({
                     </Text>
                   )}
 
-                  {!!visita && (
-                    <View style={styles.visitaBox}>
-                      <View style={styles.visitaIcon}>
-                        <Ionicons name="calendar" size={16} color="white" />
-                      </View>
+                  {estadoSolicitud(item) === "correccion" && (
+                    <View style={styles.correccion}>
+                      <Ionicons name="create-outline" size={18} color="#926000" />
                       <View style={{ flex: 1 }}>
-                        <Text style={styles.visitaLabel}>Visita técnica</Text>
-                        <Text style={styles.visitaText}>
-                          {formatearFechaHora(visita.fecha_visita)}
-                          {visita.trabajador_nombre
-                            ? ` · ${visita.trabajador_nombre}`
-                            : ""}
+                        <Text style={styles.correccionTitulo}>
+                          Lo que pidió corregir el trabajador de campo
+                        </Text>
+                        <Text style={styles.correccionTexto}>
+                          {correcciones[String(item.id)] === undefined
+                            ? "Cargando el mensaje…"
+                            : correcciones[String(item.id)] ||
+                              "Revisa tus datos y vuelve a enviarlos."}
                         </Text>
                       </View>
                     </View>
-                  )}
-
-                  {aprobado && (
-                    <EstadoCambios solicitud={cambios[String(item.id)]} />
                   )}
 
                   {aprobado && (
@@ -1101,6 +1062,26 @@ export default function MyMeliponariosScreen({
                         setContacto({ item, telefono: "", nombre: "" })
                       }
                     />
+                  )}
+
+                  {/* ESTADO OPERATIVO */}
+
+                  {!puedeEditar && (
+                    <View style={styles.operativo}>
+                      <FilterSelect
+                        label="Estado operativo"
+                        icon="bee:jobon"
+                        value={item.estado_operativo ?? "activo"}
+                        options={ESTADOS_OPERATIVOS.map((e) => ({
+                          value: e.value,
+                          label: e.label,
+                          sub: e.sub,
+                        }))}
+                        onChange={(v) => cambiarEstado(item, v)}
+                        disabled={ocupado !== null}
+                        note="Este estado se muestra como etiqueta en tu ficha. «Fuera de operación» la oculta del mapa público."
+                      />
+                    </View>
                   )}
 
                   {/* ACCIONES */}
@@ -1126,14 +1107,6 @@ export default function MyMeliponariosScreen({
                       />
                     )}
 
-                    {aprobado && (
-                      <Action
-                        title={enCambios ? "En revisión" : "Pedir cambios"}
-                        icon={enCambios ? "time-outline" : "create-outline"}
-                        onPress={() => editarAprobado(item)}
-                        disabled={ocupado !== null || enCambios}
-                      />
-                    )}
                   </View>
 
                   {puedeEditar && (
@@ -1161,14 +1134,16 @@ export default function MyMeliponariosScreen({
                     />
                   )}
 
-                  {!puedeEditar && (
-                    <View style={styles.notice}>
-                      <Ionicons name="information-circle-outline" size={15} color={C.gray} />
-                      <Text style={styles.noticeText}>
-                        Los registros enviados o aprobados no se pueden eliminar.
-                        Su desactivación corresponde al personal autorizado.
-                      </Text>
-                    </View>
+                  {!puedeEditar && item.estado_operativo === "activo" && (
+                    <TouchableOpacity
+                      style={styles.bajaLink}
+                      onPress={() => setBaja({ item, motivo: "" })}
+                      disabled={ocupado !== null}
+                      accessibilityRole="button"
+                    >
+                      <Ionicons name="trash-outline" size={15} color={C.red} />
+                      <Text style={styles.bajaText}>Solicitar la baja del meliponario</Text>
+                    </TouchableOpacity>
                   )}
                 </View>
               </View>
@@ -1176,6 +1151,67 @@ export default function MyMeliponariosScreen({
           })}
         </View>
       </ScrollView>
+
+      <Modal
+        visible={baja !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setBaja(null)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <View style={[styles.modalIcon, { backgroundColor: "#FDECEC" }]}>
+              <Ionicons name="trash-outline" size={22} color={C.red} />
+            </View>
+
+            <Text style={styles.modalTitle}>Solicitar la baja</Text>
+            <Text style={styles.modalText}>
+              El administrador general revisará tu solicitud para «{baja?.item?.nombre}».
+              Si la aprueba, el meliponario quedará inactivo. Explica el motivo.
+            </Text>
+
+            <TextInput
+              value={baja?.motivo ?? ""}
+              onChangeText={(t) => setBaja((b) => ({ ...b, motivo: t, error: "" }))}
+              placeholder="Motivo (10 a 1000 caracteres)"
+              placeholderTextColor={C.gray}
+              maxLength={1000}
+              multiline
+              accessibilityLabel="Motivo de la baja"
+              style={[styles.modalInput, { minHeight: 100, textAlignVertical: "top", paddingTop: 12 }]}
+            />
+
+            {!!baja?.error && <Text style={styles.modalError}>{baja.error}</Text>}
+
+            <View style={styles.modalActions}>
+              <TouchableOpacity
+                onPress={() => setBaja(null)}
+                disabled={baja?.guardando}
+                style={[styles.modalButton, styles.modalCancel]}
+              >
+                <Text style={styles.modalCancelText}>Cancelar</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                onPress={enviarBaja}
+                disabled={baja?.guardando || String(baja?.motivo ?? "").trim().length < 10}
+                style={[
+                  styles.modalButton,
+                  { backgroundColor: C.red },
+                  (baja?.guardando || String(baja?.motivo ?? "").trim().length < 10) &&
+                    styles.disabled,
+                ]}
+              >
+                {baja?.guardando ? (
+                  <ActivityIndicator color={C.white} />
+                ) : (
+                  <Text style={styles.modalSaveText}>Enviar solicitud</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
 
       <Modal
         visible={contacto !== null}
@@ -1192,7 +1228,7 @@ export default function MyMeliponariosScreen({
             <Text style={styles.modalTitle}>Teléfono de contacto</Text>
             <Text style={styles.modalText}>
               Se mostrará en el mapa público junto con «{contacto?.item?.nombre}».
-              Puede ser tuyo, de una cooperativa o de quien atiende.
+              Escribe 10 dígitos; puede ser tuyo, de una cooperativa o de quien atiende.
             </Text>
 
             <TextInput
@@ -1201,18 +1237,8 @@ export default function MyMeliponariosScreen({
               placeholder="Ej. 985 123 4567"
               placeholderTextColor={C.gray}
               keyboardType="phone-pad"
-              maxLength={30}
-              accessibilityLabel="Teléfono de contacto"
-              style={styles.modalInput}
-            />
-
-            <TextInput
-              value={contacto?.nombre ?? ""}
-              onChangeText={(t) => setContacto((c) => ({ ...c, nombre: t, error: "" }))}
-              placeholder="Nombre del contacto (opcional)"
-              placeholderTextColor={C.gray}
-              maxLength={180}
-              accessibilityLabel="Nombre del contacto"
+              maxLength={14}
+              accessibilityLabel="Teléfono de contacto (10 dígitos)"
               style={styles.modalInput}
             />
 
@@ -1551,6 +1577,32 @@ const styles = StyleSheet.create({
   },
   requisitoButtonText: { fontSize: 13, fontWeight: "900", color: C.green },
 
+  requisitoNota: {
+    fontSize: 12,
+    lineHeight: 17,
+    color: C.gray,
+    marginTop: 10,
+  },
+  correccion: {
+    flexDirection: "row",
+    gap: 10,
+    marginTop: 12,
+    padding: 12,
+    borderRadius: 16,
+    backgroundColor: "#FFF6DF",
+  },
+  correccionTitulo: { fontSize: 12, fontWeight: "900", color: "#926000" },
+  correccionTexto: { fontSize: 14, lineHeight: 20, color: C.text, marginTop: 3 },
+  operativo: { marginTop: 12 },
+  bajaLink: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "center",
+    gap: 6,
+    marginTop: 14,
+    paddingVertical: 6,
+  },
+  bajaText: { color: C.red, fontSize: 13, fontWeight: "800" },
   notice: {
     flexDirection: "row",
     gap: 6,

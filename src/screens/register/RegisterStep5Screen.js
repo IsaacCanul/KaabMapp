@@ -476,10 +476,11 @@ export default function RegisterStep5Screen({
             </Text>
 
             <Text style={styles.consentText}>
-              Cuando se apruebe tu registro y la ficha técnica de la
-              visita, tu meliponario se publicará con su ubicación, su
-              teléfono y su nombre de contacto, como indican los términos
-              y el aviso de privacidad que aceptaste.
+              Primero un trabajador de campo revisa tu registro. Después,
+              el coordinador programa una visita técnica; cuando aprueba
+              la ficha técnica, tu meliponario se publica con su
+              ubicación, su teléfono de contacto y el nombre del
+              responsable, como indican los términos que aceptaste.
             </Text>
           </View>
         </View>

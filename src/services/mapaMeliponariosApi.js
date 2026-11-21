@@ -1,6 +1,6 @@
 import { supabase } from "../lib/supabase";
 import { getMeliponariosPublicosRequest } from "./meliponariosPublicosApi";
-import { listarProductosRequest } from "./productosApi";
+import { listarProductosMeliponarioRequest } from "./meliponariosPublicosApi";
 import {
   getMisMeliponariosMapaRequest,
   getMisMeliponariosRequest,
@@ -254,7 +254,14 @@ async function agregarDatosPropios(porId) {
       .from("meliponarios_especies_declaradas")
       .select("meliponario_id, especies(nombre_comun, nombre_cientifico)")
       .in("meliponario_id", ids),
-    listarProductosRequest(),
+    // Productos del catálogo que ofrece cada meliponario propio.
+    Promise.all(
+      propios.map((m) =>
+        listarProductosMeliponarioRequest(m.id)
+          .then((lista) => lista.map((p) => ({ ...p, meliponario_id: m.id })))
+          .catch(() => [])
+      )
+    ).then((listas) => listas.flat()),
   ]);
 
   const especiesPorId = new Map();
@@ -278,7 +285,7 @@ async function agregarDatosPropios(porId) {
       : [];
 
   for (const p of productos) {
-    if (p?.disponibilidad === "Agotado" || !p?.nombre) continue;
+    if (p?.estado === "no_disponible" || !p?.nombre) continue;
     const k = String(p.meliponario_id);
     productosPorId.set(k, [...(productosPorId.get(k) ?? []), p.nombre]);
   }
