@@ -25,7 +25,9 @@ import {
 } from "../../services/territorialApi";
 import {
   TIPOS_VISITA,
+  formatearProgramacion,
   getMisVisitasAsignadasRequest,
+  ventanaFormulario,
 } from "../../services/fichaTecnicaApi";
 import {
   COLORS,
@@ -150,12 +152,12 @@ function TarjetaSolicitud({ solicitud, onLeer }) {
 
 /* =========================================
    TARJETA DE MELIPONARIO ASIGNADO
-   El coordinador de campo asigna el meliponario. El trabajador
-   agenda el día de la visita y, ya asignado, puede iniciar la
-   verificación de datos y el cuestionario técnico.
+   El coordinador de campo asigna el meliponario (sin fecha).
+   El trabajador programa el día y la hora opcional, y en el
+   lugar llena el formulario técnico.
 ========================================= */
 
-function TarjetaAsignado({ visita, onIniciar }) {
+function TarjetaAsignado({ visita, onIniciar, onProgramar }) {
   const estado = visita.estado_formulario; // null | borrador | enviada | en_revision | correccion | aprobada
   const enviada = estado === "enviada" || estado === "en_revision";
   const devuelta = estado === "correccion";
@@ -175,6 +177,10 @@ function TarjetaAsignado({ visita, onIniciar }) {
             : ["Por capturar", "#FFF0CE", "#926000"];
 
   const principal = !enviada && !aprobada;
+
+  // El llenado solo se habilita el día y la hora acordados.
+  const ventana = ventanaFormulario(visita);
+  const bloqueada = (!estado || borrador) && !ventana.abierta;
 
   return (
     <View style={[styles.card, devuelta && styles.cardAlert]}>
@@ -208,6 +214,35 @@ function TarjetaAsignado({ visita, onIniciar }) {
         </View>
       </View>
 
+      {/* PROGRAMACIÓN DE LA VISITA */}
+      <View style={[styles.programa, !visita.fecha_programada && styles.programaPendiente]}>
+        <BeeIcon
+          name="visita"
+          size={18}
+          color={visita.fecha_programada ? UI.action : "#926000"}
+        />
+        <Text
+          style={[styles.programaText, !visita.fecha_programada && { color: "#926000" }]}
+          numberOfLines={2}
+        >
+          {visita.fecha_programada
+            ? formatearProgramacion(visita.fecha_programada, visita.hora_programada)
+            : "Visita sin programar"}
+        </Text>
+        {!aprobada && !enviada && (
+          <TouchableOpacity
+            onPress={onProgramar}
+            accessibilityRole="button"
+            hitSlop={8}
+            style={styles.programaBoton}
+          >
+            <Text style={styles.programaBotonText}>
+              {visita.fecha_programada ? "Cambiar" : "Programar visita"}
+            </Text>
+          </TouchableOpacity>
+        )}
+      </View>
+
       {!!visita.motivo_asignacion && (
         <View style={styles.motivoBox}>
           <Text style={styles.motivoLabel}>Indicaciones del coordinador</Text>
@@ -224,10 +259,23 @@ function TarjetaAsignado({ visita, onIniciar }) {
         </View>
       )}
 
+      {bloqueada && (
+        <View style={styles.bloqueo}>
+          <Ionicons name="time-outline" size={17} color="#926000" />
+          <Text style={styles.bloqueoText}>{ventana.razon}</Text>
+        </View>
+      )}
+
       <TouchableOpacity
-        style={[styles.button, principal ? styles.buttonFill : styles.buttonSoft]}
+        style={[
+          styles.button,
+          principal ? styles.buttonFill : styles.buttonSoft,
+          bloqueada && styles.buttonOff,
+        ]}
         onPress={onIniciar}
+        disabled={bloqueada}
         accessibilityRole="button"
+        accessibilityState={{ disabled: bloqueada }}
       >
         <BeeIcon
           name={enviada || aprobada ? "lupa" : "abeja"}
@@ -272,6 +320,7 @@ export default function InspectionsScreen({ navigation, route }) {
   const [error, setError] = useState("");
   const [filtro, setFiltro] = useState("");
   const [revision, setRevision] = useState(0);
+  const [grupo, setGrupo] = useState("todas");
 
   // Una notificación puede abrir directo un apartado.
   useEffect(() => {
@@ -381,6 +430,35 @@ export default function InspectionsScreen({ navigation, route }) {
       : !v.ficha_id
         ? 1
         : 2;
+
+  // Grupos de la bandeja del trabajador.
+  const grupoDe = (v) =>
+    v.estado_ficha === "devuelta"
+      ? "correcciones"
+      : !v.fecha_programada
+        ? "por_programar"
+        : "programadas";
+
+  const GRUPOS = [
+    ["todas", "Todas"],
+    ["por_programar", "Por programar"],
+    ["programadas", "Programadas"],
+    ["correcciones", "Con correcciones"],
+  ];
+
+  const cuentaGrupo = (g) =>
+    g === "todas" ? visitas.length : visitas.filter((v) => grupoDe(v) === g).length;
+
+  // Programadas en orden cronológico; las demás por prioridad.
+  const ordenadas = [...visitas]
+    .filter((v) => grupo === "todas" || grupoDe(v) === grupo)
+    .sort((x, y) =>
+      grupo === "programadas"
+        ? `${x.fecha_programada} ${x.hora_programada ?? "99"}`.localeCompare(
+            `${y.fecha_programada} ${y.hora_programada ?? "99"}`
+          )
+        : orden(x) - orden(y)
+    );
 
   const textoZonas = zonas.length
     ? zonas.map((z) => z.nombre).join(", ")
@@ -541,22 +619,51 @@ export default function InspectionsScreen({ navigation, route }) {
             {/* ===== MELIPONARIOS ASIGNADOS ===== */}
 
             <Text style={styles.intro}>
-              Meliponarios que el coordinador de campo te asignó para una
-              visita. En el lugar, llena el formulario técnico: puedes guardar
-              borrador y enviarlo cuando esté completo.
+              Meliponarios que el coordinador de campo te asignó. Programa el
+              día de la visita y, en el lugar, llena el formulario técnico:
+              puedes guardar borrador y enviarlo cuando esté completo.
             </Text>
+
+            {visitas.length > 0 && (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                style={styles.gruposScroll}
+                contentContainerStyle={styles.grupos}
+              >
+                {GRUPOS.map(([id, titulo]) => {
+                  const activo = grupo === id;
+                  return (
+                    <TouchableOpacity
+                      key={id}
+                      style={[styles.grupo, activo && styles.grupoActivo]}
+                      onPress={() => setGrupo(id)}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: activo }}
+                    >
+                      <Text style={[styles.grupoText, activo && { color: "white" }]}>
+                        {titulo} · {cuentaGrupo(id)}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+            )}
 
             {!!errorVisitas && <Aviso texto={errorVisitas} />}
 
-            {[...visitas]
-              .sort((x, y) => orden(x) - orden(y))
-              .map((v, i) => (
-                <TarjetaAsignado
-                  key={String(v.asignacion_id ?? `visita-${i}`)}
-                  visita={v}
-                  onIniciar={() => navigation.navigate("FichaTecnica", { visita: v })}
-                />
-              ))}
+            {ordenadas.map((v, i) => (
+              <TarjetaAsignado
+                key={String(v.asignacion_id ?? `visita-${i}`)}
+                visita={v}
+                onIniciar={() => navigation.navigate("FichaTecnica", { visita: v })}
+                onProgramar={() => navigation.navigate("AgendarVisita", { visita: v })}
+              />
+            ))}
+
+            {visitas.length > 0 && ordenadas.length === 0 && (
+              <Text style={styles.intro}>No hay visitas en este grupo.</Text>
+            )}
 
             {!errorVisitas && visitas.length === 0 && (
               <Vacio
@@ -579,6 +686,50 @@ export default function InspectionsScreen({ navigation, route }) {
 ========================================= */
 
 const styles = StyleSheet.create({
+  bloqueo: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 8,
+    marginTop: 10,
+    padding: 10,
+    borderRadius: 12,
+    backgroundColor: "#FFF6DF",
+  },
+  bloqueoText: { flex: 1, color: "#926000", fontSize: 12, lineHeight: 17, fontWeight: "700" },
+  buttonOff: { opacity: 0.45 },
+
+  programa: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginTop: 10,
+    paddingVertical: 9,
+    paddingHorizontal: 12,
+    borderRadius: 14,
+    backgroundColor: "#E7F0E8",
+  },
+  programaPendiente: { backgroundColor: "#FFF6DF" },
+  programaText: { flex: 1, color: UI.action, fontWeight: "800", fontSize: 13 },
+  programaBoton: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 14,
+    backgroundColor: "white",
+  },
+  programaBotonText: { color: UI.action, fontWeight: "900", fontSize: 12 },
+  gruposScroll: { flexGrow: 0, marginHorizontal: -20, marginBottom: 4 },
+  grupos: { gap: 8, paddingHorizontal: 20, paddingVertical: 6 },
+  grupo: {
+    height: 36,
+    paddingHorizontal: 14,
+    borderRadius: 18,
+    backgroundColor: "white",
+    justifyContent: "center",
+    boxShadow: UI.shadow,
+  },
+  grupoActivo: { backgroundColor: UI.action },
+  grupoText: { color: UI.green, fontWeight: "800", fontSize: 13 },
+
   screen: { flex: 1, backgroundColor: UI.cream },
   content: { paddingBottom: 110 },
   inner: { paddingHorizontal: 20 },

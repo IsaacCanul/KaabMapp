@@ -1,4 +1,5 @@
 import React, {
+  useEffect,
   useState,
 } from "react";
 
@@ -41,6 +42,18 @@ import {
 import {
   guardarVerificacionLocal,
 } from "../../services/fichaTecnicaApi";
+
+import ProductosRegistro
+  from "../../components/ProductosRegistro";
+
+import {
+  guardarProductoMeliponarioRequest,
+  listarCatalogoProductosRequest,
+} from "../../services/meliponarioClienteApi";
+
+import {
+  listarProductosMeliponarioRequest,
+} from "../../services/meliponariosPublicosApi";
 
 
 const C = {
@@ -135,6 +148,45 @@ export default function RegisterStep5Screen({
   const corrigio =
     verificando && hayCambios({ ...draft, nombre: nombreFinal });
 
+  // Productos del catálogo (solo en el registro del propio cliente).
+  const conProductos = !editandoAprobado && !verificando;
+  const [catalogo, setCatalogo] = useState([]);
+  const [guardados, setGuardados] = useState({});
+  const [cargandoCatalogo, setCargandoCatalogo] = useState(conProductos);
+  const [errorCatalogo, setErrorCatalogo] = useState("");
+  const productos = draft.productos ?? {};
+
+  useEffect(() => {
+    if (!conProductos) return undefined;
+    let activo = true;
+
+    Promise.all([
+      listarCatalogoProductosRequest(),
+      draft.meliponarioId
+        ? listarProductosMeliponarioRequest(draft.meliponarioId).catch(() => [])
+        : Promise.resolve([]),
+    ])
+      .then(([cat, previos]) => {
+        if (!activo) return;
+        setCatalogo(cat);
+        const yaGuardados = Object.fromEntries(
+          previos.map((p) => [p.producto_id, p.estado])
+        );
+        setGuardados(yaGuardados);
+        if (!draft.productos && previos.length) {
+          updateDraft({ productos: yaGuardados });
+        }
+      })
+      .catch(() => activo && setErrorCatalogo("No se pudo cargar el catálogo de productos."))
+      .finally(() => activo && setCargandoCatalogo(false));
+
+    return () => {
+      activo = false;
+    };
+    // Solo al abrir la pantalla.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
 
   /* =========================================
      GUARDAR BORRADOR Y FOTOGRAFÍAS
@@ -209,7 +261,7 @@ export default function RegisterStep5Screen({
         return;
       }
 
-      await guardarBorradorRemoto(
+      const guardado = await guardarBorradorRemoto(
         formulario,
         {
           onSavedId: (id) => {
@@ -233,10 +285,37 @@ export default function RegisterStep5Screen({
         }
       );
 
+      // Productos: el meliponario ya existe. Si alguno falla, el
+      // borrador sigue guardado y se avisa (se corrige en «Mis productos»).
+      const idGuardado = guardado?.id ?? draft.meliponarioId;
+      const pendientes = Object.entries(productos).filter(
+        ([id, estado]) => guardados[id] !== estado
+      );
+      let fallidos = 0;
+      for (const [productoId, estado] of pendientes) {
+        try {
+          await guardarProductoMeliponarioRequest(idGuardado, productoId, estado);
+        } catch (e) {
+          fallidos += 1;
+          console.warn("PRODUCTO REGISTRO", e?.message);
+        }
+      }
+
+      const notaProductos = fallidos
+        ? `${fallidos} producto(s) no se pudieron guardar; agrégalos desde «Mis productos».
+
+`
+        : pendientes.length
+          ? `Productos guardados: ${pendientes.length}.
+
+`
+          : "";
+
       aviso(
         "Borrador guardado",
         "El meliponario quedó guardado en Supabase. " +
         "Las fotografías seleccionadas se subieron a Storage.\n\n" +
+        notaProductos +
         "Todavía NO se ha enviado a revisión."
       );
 
@@ -316,17 +395,10 @@ export default function RegisterStep5Screen({
         />
 
         {!verificando && (
-          <>
-            <Dato
-              label="Teléfono de contacto"
-              value={draft.telefonoContacto || "Sin teléfono"}
-            />
-
-            <Dato
-              label="Nombre de contacto"
-              value={draft.nombreContacto || draft.responsableNombre}
-            />
-          </>
+          <Dato
+            label="Teléfono de contacto"
+            value={draft.telefonoContacto || "Sin teléfono"}
+          />
         )}
 
         <Dato
@@ -421,7 +493,7 @@ export default function RegisterStep5Screen({
 
                 {" · "}
 
-                Jobones:{" "}
+                Hobones:{" "}
                 {Number(
                   item.jobones ??
                   item.cantidad_jobones ??
@@ -432,6 +504,19 @@ export default function RegisterStep5Screen({
           ))
         )}
       </View>
+
+      {/* PRODUCTOS (OPCIONAL) */}
+
+      {conProductos && (
+        <ProductosRegistro
+          catalogo={catalogo}
+          value={productos}
+          guardados={guardados}
+          onChange={(siguiente) => updateDraft({ productos: siguiente })}
+          cargando={cargandoCatalogo}
+          error={errorCatalogo}
+        />
+      )}
 
       {/* INFORMACIÓN DE SUBIDA */}
 
@@ -477,8 +562,8 @@ export default function RegisterStep5Screen({
 
             <Text style={styles.consentText}>
               Primero un trabajador de campo revisa tu registro. Después,
-              el coordinador programa una visita técnica; cuando aprueba
-              la ficha técnica, tu meliponario se publica con su
+              el coordinador asigna una visita técnica y el trabajador de
+              campo programa el día; cuando se aprueba la ficha técnica, tu meliponario se publica con su
               ubicación, su teléfono de contacto y el nombre del
               responsable, como indican los términos que aceptaste.
             </Text>

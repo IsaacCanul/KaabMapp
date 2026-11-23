@@ -3,7 +3,14 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { supabase } from "../lib/supabase";
 import { getMisMeliponariosRequest } from "./meliponariosApi";
 import { getBandejaSolicitudesTerritorialesRequest } from "./territorialApi";
-import { getMisVisitasAsignadasRequest } from "./fichaTecnicaApi";
+import {
+  DIAS_MAX_CALENDARIO,
+  formatearProgramacion,
+  getMisVisitasAsignadasRequest,
+  hoyMexico,
+  sumarDias,
+  visitasClienteRequest,
+} from "./fichaTecnicaApi";
 
 
 /* =====================================================
@@ -30,7 +37,7 @@ const nombre = (m) => m?.nombre || m?.nombre_meliponario || "tu meliponario";
 
 /* PARA QUIEN REGISTRA MELIPONARIOS */
 
-function notificacionesDeRegistros(registros) {
+function notificacionesDeRegistros(registros, visitasCliente = []) {
   const lista = [];
   const destino = { tab: "Mis registros", screen: "MyMeliponarios" };
 
@@ -122,6 +129,20 @@ function notificacionesDeRegistros(registros) {
     }
   }
 
+  // Visitas técnicas programadas por el trabajador de campo.
+  // El id incluye día y hora: si se reprograma aparece un aviso nuevo.
+  for (const v of visitasCliente) {
+    if (v.estado_asignacion && v.estado_asignacion !== "activa") continue;
+    lista.push({
+      id: `visita-cliente:${v.asignacion_id}:${v.fecha_programada}:${v.hora_programada ?? ""}`,
+      tipo: "visita",
+      titulo: "Visita técnica programada",
+      mensaje: `El trabajador de campo visitará «${nombre(v)}» el ${formatearProgramacion(v.fecha_programada, v.hora_programada)}.`,
+      fecha: v.fecha_programada,
+      destino,
+    });
+  }
+
   return lista;
 }
 
@@ -198,7 +219,7 @@ function notificacionesDeTrabajador(bandeja, visitas, userId) {
       id: `visita:${v.asignacion_id}`,
       tipo: "inspeccion",
       titulo: "Nuevo meliponario asignado",
-      mensaje: `El coordinador te asignó «${nombre(v)}» (${v.localidad_nombre || "sin localidad"}) para una visita técnica. En el lugar, llena y envía el formulario técnico.`,
+      mensaje: `El coordinador te asignó «${nombre(v)}» (${v.localidad_nombre || "sin localidad"}) para una visita técnica. ${v.fecha_programada ? `Programada: ${formatearProgramacion(v.fecha_programada, v.hora_programada)}. En el lugar` : "Programa el día de la visita y, en el lugar,"} llena y envía el formulario técnico.`,
       fecha: v.fecha_asignacion,
       destino: destinoVisitas,
     });
@@ -252,7 +273,12 @@ export async function getNotificacionesRequest() {
       user.id
     );
   } else {
-    lista = notificacionesDeRegistros(await getMisMeliponariosRequest());
+    const hoy = hoyMexico();
+    const [registros, visitasCliente] = await Promise.all([
+      getMisMeliponariosRequest(),
+      visitasClienteRequest(hoy, sumarDias(hoy, DIAS_MAX_CALENDARIO - 1)).catch(() => []),
+    ]);
+    lista = notificacionesDeRegistros(registros, visitasCliente);
   }
 
   const leidas = await leerLeidas(user.id);

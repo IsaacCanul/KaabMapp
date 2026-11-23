@@ -346,71 +346,202 @@ export async function getMisVisitasAsignadasRequest() {
       ficha_id: estado && estado !== "borrador" ? v.visita_tecnica_id : null,
       estado_ficha: estado ? ESTADO_FICHA[estado] ?? estado : null,
       comentario_coordinador: v.comentario_correccion ?? null,
-      fecha_visita: null,
+      fecha_programada: v.fecha_programada ?? null,
+      hora_programada: horaCorta(v.hora_programada),
     };
   });
 
-  return { visitas, fichaDisponible: true, agendaDisponible: false };
+  return { visitas, fichaDisponible: true, agendaDisponible: true };
 }
 
 
 /* =====================================================
    AGENDA DE VISITAS
-   El trabajador elige día y hora; el backend avisa al dueño
-   (notificación en la app y push).
+   El coordinador asigna la visita (sin fecha) desde el panel.
+   El trabajador asignado programa el día y, si quiere, la hora.
+   El cliente consulta las visitas de sus meliponarios.
+   Fecha (date) y hora (time) se manejan como texto: no se
+   convierten a UTC. Estas funciones no envían avisos push.
 ===================================================== */
 
-export async function agendarVisitaRequest(asignacionId, fecha) {
-  const cuando = fecha instanceof Date ? fecha : new Date(fecha);
+const ZONA = "America/Mexico_City";
+const MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+const DIAS_SEMANA = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"];
 
-  if (Number.isNaN(cuando.getTime())) throw new Error("Elige un día y una hora.");
-  if (cuando.getTime() < Date.now() - 5 * 60 * 1000) {
-    throw new Error("La visita no puede quedar en una fecha que ya pasó.");
+export const DIAS_MAX_CALENDARIO = 63;
+
+export const ESTADOS_ASIGNACION = {
+  activa: "Activa",
+  completada: "Completada",
+  cancelada: "Cancelada",
+};
+
+export function aFechaTexto(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+// Día actual en la Ciudad de México (YYYY-MM-DD).
+export function hoyMexico() {
+  try {
+    const partes = new Intl.DateTimeFormat("en-CA", {
+      timeZone: ZONA,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).formatToParts(new Date());
+    const v = (t) => partes.find((p) => p.type === t)?.value;
+    if (v("year") && v("month") && v("day")) return `${v("year")}-${v("month")}-${v("day")}`;
+  } catch {
+    // Sin soporte de zonas horarias: se usa la fecha del teléfono.
+  }
+  return aFechaTexto(new Date());
+}
+
+// Hora actual en la Ciudad de México (HH:mm).
+export function horaMexico() {
+  try {
+    const partes = new Intl.DateTimeFormat("en-GB", {
+      timeZone: ZONA,
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    }).formatToParts(new Date());
+    const v = (t) => partes.find((p) => p.type === t)?.value;
+    if (v("hour") && v("minute")) return `${v("hour")}:${v("minute")}`;
+  } catch {
+    // Sin soporte de zonas horarias: se usa la hora del teléfono.
+  }
+  const d = new Date();
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
+/*
+ * ¿Se puede llenar el formulario técnico ahora?
+ * Solo el día acordado y, si se fijó hora, a partir de esa hora.
+ * Las correcciones que pide el coordinador se pueden hacer cualquier día.
+ * Regresa { abierta, razon }.
+ */
+export function ventanaFormulario(visita) {
+  const estado = visita?.estado_formulario ?? null;
+  if (estado && estado !== "borrador") return { abierta: true, razon: "" };
+
+  const fecha = visita?.fecha_programada;
+  const hora = horaCorta(visita?.hora_programada);
+
+  if (!fecha) {
+    return {
+      abierta: false,
+      razon: "Primero programa el día de la visita. El formulario se llena el día acordado.",
+    };
   }
 
-  const { error } = await supabase.rpc("agendar_visita_tecnica", {
+  const hoy = hoyMexico();
+  const cuando = formatearProgramacion(fecha, hora);
+
+  if (hoy < fecha) {
+    return {
+      abierta: false,
+      razon: `Podrás llenarlo el día de la visita: ${hora ? cuando : cuando.replace(" · Hora pendiente", "")}.`,
+    };
+  }
+
+  if (hoy > fecha) {
+    return {
+      abierta: false,
+      razon: "La fecha acordada ya pasó. Cambia la programación para llenar el formulario.",
+    };
+  }
+
+  if (hora && horaMexico() < hora) {
+    return { abierta: false, razon: `Podrás llenarlo hoy a partir de las ${hora}.` };
+  }
+
+  return { abierta: true, razon: "" };
+}
+
+// "YYYY-MM-DD" -> Date local (sin desplazamiento de zona).
+export function deFechaTexto(texto) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(texto ?? ""));
+  return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : null;
+}
+
+export function sumarDias(texto, dias) {
+  const d = deFechaTexto(texto);
+  d.setDate(d.getDate() + dias);
+  return aFechaTexto(d);
+}
+
+function horaCorta(valor) {
+  const m = /^(\d{2}):(\d{2})/.exec(String(valor ?? ""));
+  return m ? `${m[1]}:${m[2]}` : null;
+}
+
+// "5 dic 2026 · 10:30" o "5 dic 2026 · Hora pendiente".
+export function formatearProgramacion(fecha, hora, { conDia = true } = {}) {
+  const d = deFechaTexto(fecha);
+  if (!d) return "";
+  const dia = `${conDia ? `${DIAS_SEMANA[d.getDay()]} ` : ""}${d.getDate()} ${MESES[d.getMonth()]} ${d.getFullYear()}`;
+  const h = horaCorta(hora);
+  return `${dia} · ${h ?? "Hora pendiente"}`;
+}
+
+function mensajeAgenda(error, porDefecto) {
+  if (esFaltaBackend(error)) {
+    return "La agenda de visitas todavía no está disponible en el servidor.";
+  }
+  const m = String(error?.message ?? "");
+  if (/pasad|anterior|past/i.test(m)) return "La fecha no puede ser anterior a hoy.";
+  if (/63|rango/i.test(m)) return "Consulta un periodo de máximo 63 días.";
+  return m || porDefecto;
+}
+
+// Trabajador asignado: programar o cambiar el día y la hora.
+export async function programarVisitaRequest(asignacionId, { fecha, hora, motivo }) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(fecha ?? ""))) {
+    throw new Error("Elige el día de la visita.");
+  }
+  if (fecha < hoyMexico()) throw new Error("La fecha no puede ser anterior a hoy.");
+
+  const nota = String(motivo ?? "").trim();
+  if (nota && (nota.length < 10 || nota.length > 1000)) {
+    throw new Error("El motivo del cambio debe tener entre 10 y 1000 caracteres.");
+  }
+
+  const { data, error } = await supabase.rpc("trabajador_programar_visita_tecnica", {
     p_asignacion_id: asignacionId,
-    p_fecha_visita: cuando.toISOString(),
+    p_fecha_programada: fecha,
+    p_hora_programada: horaCorta(hora),
+    p_motivo: nota || null,
   });
 
-  if (error) {
-    if (esFaltaBackend(error)) {
-      throw new Error(
-        "Agendar visitas todavía no está disponible: el equipo de backend " +
-        "debe instalar la agenda de visitas."
-      );
-    }
-    throw error;
-  }
+  if (error) throw new Error(mensajeAgenda(error, "No se pudo programar la visita."));
+  return data;
 }
 
-// Para el dueño: visitas técnicas programadas a sus meliponarios.
-export async function getMisVisitasProgramadasRequest() {
-  const { data, error } = await supabase.rpc("mis_visitas_programadas");
-
-  if (error) {
-    if (esFaltaBackend(error)) return [];
-    throw error;
-  }
-
-  return Array.isArray(data) ? data : [];
-}
-
-export function formatearFechaHora(valor) {
-  if (!valor) return "";
-  const d = new Date(valor);
-  if (Number.isNaN(d.getTime())) return "";
-
-  return d.toLocaleString("es-MX", {
-    weekday: "short",
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
+async function calendario(rpc, inicio, fin) {
+  const { data, error } = await supabase.rpc(rpc, {
+    p_fecha_inicio: inicio,
+    p_fecha_fin: fin,
   });
+  if (error) throw new Error(mensajeAgenda(error, "No se pudo consultar el calendario."));
+  return (Array.isArray(data) ? data : [])
+    .map((v) => ({ ...v, hora_programada: horaCorta(v.hora_programada) }))
+    .sort((a, b) =>
+      `${a.fecha_programada} ${a.hora_programada ?? "99"}`.localeCompare(
+        `${b.fecha_programada} ${b.hora_programada ?? "99"}`
+      )
+    );
 }
 
+// Trabajador: visitas con fecha dentro del rango (máx. 63 días).
+export function calendarioTrabajadorRequest(inicio, fin) {
+  return calendario("mis_visitas_tecnicas_calendario", inicio, fin);
+}
+
+// Cliente: visitas programadas a sus propios meliponarios.
+export function visitasClienteRequest(inicio, fin) {
+  return calendario("cliente_mis_visitas_tecnicas", inicio, fin);
+}
 
 /* =====================================================
    BORRADOR LOCAL

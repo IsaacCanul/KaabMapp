@@ -27,6 +27,7 @@ import {
   preguntaRespondida,
   preguntasVisibles,
   validarFicha,
+  ventanaFormulario,
 } from "../../services/fichaTecnicaApi";
 import { getEspeciesRequest } from "../../services/especiesApi";
 import BeeIcon from "../../components/BeeIcons";
@@ -214,7 +215,13 @@ export default function FichaTecnicaScreen({ navigation, route }) {
   const listo = useRef(false);
 
   // Solo se edita en borrador o cuando el coordinador pidió corrección.
-  const editable = !estado || estado === "borrador" || estado === "correccion";
+  // El llenado (sin enviar) además exige el día y la hora acordados.
+  const ventana = ventanaFormulario({ ...visita, estado_formulario: estado });
+  const fueraDeHorario =
+    !ejemplo && (!estado || estado === "borrador") && !ventana.abierta;
+  const editable =
+    !fueraDeHorario &&
+    (!estado || estado === "borrador" || estado === "correccion");
   const soloLectura = !editable;
 
   /* ---------- Cargar ---------- */
@@ -426,7 +433,17 @@ export default function FichaTecnicaScreen({ navigation, route }) {
             </View>
           )}
 
-          {soloLectura && (
+          {fueraDeHorario && (
+            <View style={styles.devuelta}>
+              <Ionicons name="time-outline" size={20} color={COLORS.red} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.devueltaTitulo}>Todavía no es la visita</Text>
+                <Text style={styles.devueltaTexto}>{ventana.razon}</Text>
+              </View>
+            </View>
+          )}
+
+          {soloLectura && !fueraDeHorario && (
             <View style={styles.note}>
               <Ionicons name="lock-closed-outline" size={18} color={COLORS.green} />
               <Text style={styles.noteText}>

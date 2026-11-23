@@ -57,6 +57,14 @@ import {
 import ModernHeader from "../../components/ModernHeader";
 import FilterSelect from "../../components/FilterSelect";
 import {
+  DIAS_MAX_CALENDARIO,
+  TIPOS_VISITA,
+  formatearProgramacion,
+  hoyMexico,
+  sumarDias,
+  visitasClienteRequest,
+} from "../../services/fichaTecnicaApi";
+import {
   ESTADOS_OPERATIVOS,
   cambiarEstadoOperativoRequest,
   infoEstadoOperativo,
@@ -145,8 +153,9 @@ function RequisitosPublicacion({ item, aprobado, onAgregarContacto }) {
 
       {faltaFicha && (
         <Text style={styles.requisitoNota}>
-          Después de la aprobación, el coordinador de campo agenda una visita
-          técnica. Cuando apruebe la ficha técnica y se cumpla lo demás, tu
+          Después de la aprobación, el coordinador de campo asigna una visita
+          técnica y el trabajador de campo programa el día; aquí verás la fecha.
+          Cuando se apruebe la ficha técnica y se cumpla lo demás, tu
           meliponario aparecerá en el mapa.
         </Text>
       )}
@@ -361,10 +370,12 @@ export default function MyMeliponariosScreen({
   const [portadas, setPortadas] = useState({});
   const [fotosAntiguas, setFotosAntiguas] = useState({});
   const [filtro, setFiltro] = useState("todos");
+  const [buscar, setBuscar] = useState("");
   const [cargando, setCargando] = useState(true);
   const [ocupado, setOcupado] = useState(null);
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
+  const [visitas, setVisitas] = useState({}); // meliponario_id -> próxima visita
 
   const recargar = useCallback(() => {
     setRevision((n) => n + 1);
@@ -381,6 +392,20 @@ export default function MyMeliponariosScreen({
       );
 
       let activo = true;
+
+      // Próximas visitas técnicas (consulta aparte; si falla no estorba).
+      const hoy = hoyMexico();
+      visitasClienteRequest(hoy, sumarDias(hoy, DIAS_MAX_CALENDARIO - 1))
+        .then((lista) => {
+          if (!activo) return;
+          const mapa = {};
+          for (const v of lista) {
+            if (v.estado_asignacion && v.estado_asignacion !== "activa") continue;
+            mapa[String(v.meliponario_id)] ??= v;
+          }
+          setVisitas(mapa);
+        })
+        .catch((e) => console.warn("VISITAS CLIENTE", e?.message));
 
       async function cargar() {
         setCargando(true);
@@ -486,13 +511,20 @@ export default function MyMeliponariosScreen({
   =================================== */
 
   const visibles = useMemo(() => {
-    if (filtro === "todos") return registros;
+    const sinAcentos = (t) =>
+      String(t ?? "")
+        .normalize("NFD")
+        .replace(/[̀-ͯ]/g, "")
+        .toLowerCase()
+        .trim();
+    const q = sinAcentos(buscar);
 
     return registros.filter(
       (item) =>
-        presentacionEstado(item).grupo === filtro
+        (filtro === "todos" || presentacionEstado(item).grupo === filtro) &&
+        (!q || sinAcentos(item.nombre).includes(q))
     );
-  }, [registros, filtro]);
+  }, [registros, filtro, buscar]);
 
   /* ===================================
      VER DETALLES
@@ -945,6 +977,32 @@ export default function MyMeliponariosScreen({
             </View>
           </TouchableOpacity>
 
+          {/* BUSCAR POR NOMBRE */}
+
+          {registros.length > 0 && (
+            <View style={styles.search}>
+              <Ionicons name="search-outline" size={19} color={C.gray} />
+              <TextInput
+                style={styles.searchInput}
+                value={buscar}
+                onChangeText={setBuscar}
+                placeholder="Buscar por nombre"
+                placeholderTextColor={C.gray}
+                returnKeyType="search"
+                accessibilityLabel="Buscar meliponario por nombre"
+              />
+              {!!buscar && (
+                <TouchableOpacity
+                  onPress={() => setBuscar("")}
+                  accessibilityLabel="Borrar búsqueda"
+                  hitSlop={10}
+                >
+                  <Ionicons name="close-circle" size={19} color={C.gray} />
+                </TouchableOpacity>
+              )}
+            </View>
+          )}
+
           {cargando && registros.length === 0 && (
             <ActivityIndicator
               color={C.green}
@@ -966,11 +1024,17 @@ export default function MyMeliponariosScreen({
                 <BeeIcon name="abeja" size={38} color={C.green} />
               </View>
               <Text style={styles.emptyTitle}>
-                {registros.length ? "Nada en esta categoría" : "Aún no tienes registros"}
+                {!registros.length
+                  ? "Aún no tienes registros"
+                  : buscar
+                    ? "Sin coincidencias"
+                    : "Nada en esta categoría"}
               </Text>
               <Text style={styles.emptyText}>
                 {registros.length
-                  ? "Prueba con otra pestaña."
+                  ? buscar
+                    ? `Ningún meliponario se llama «${buscar}»${filtro !== "todos" ? " en esta pestaña" : ""}.`
+                    : "Prueba con otra pestaña."
                   : "Registra tu primer meliponario con el botón de arriba."}
               </Text>
             </View>
@@ -1049,6 +1113,23 @@ export default function MyMeliponariosScreen({
                             ? "Cargando el mensaje…"
                             : correcciones[String(item.id)] ||
                               "Revisa tus datos y vuelve a enviarlos."}
+                        </Text>
+                      </View>
+                    </View>
+                  )}
+
+                  {!!visitas[String(item.id)] && (
+                    <View style={styles.visita}>
+                      <Ionicons name="calendar-outline" size={18} color={C.green} />
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.visitaTitulo}>
+                          {TIPOS_VISITA[visitas[String(item.id)].tipo_visita] ?? "Visita técnica"}
+                        </Text>
+                        <Text style={styles.visitaTexto}>
+                          {formatearProgramacion(
+                            visitas[String(item.id)].fecha_programada,
+                            visitas[String(item.id)].hora_programada
+                          )}
                         </Text>
                       </View>
                     </View>
@@ -1281,6 +1362,39 @@ export default function MyMeliponariosScreen({
 const SOMBRA = "0px 4px 14px rgba(6, 73, 46, 0.12)";
 
 const styles = StyleSheet.create({
+  search: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginTop: -6,
+    marginBottom: 16,
+    paddingHorizontal: 14,
+    minHeight: 48,
+    borderRadius: 24,
+    backgroundColor: "white",
+    boxShadow: "0px 4px 14px rgba(6, 73, 46, 0.10)",
+  },
+  searchInput: {
+    flex: 1,
+    minWidth: 0,
+    fontSize: 15,
+    color: C.green,
+    paddingVertical: 10,
+    outlineStyle: "none",
+  },
+
+  visita: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    marginTop: 10,
+    padding: 12,
+    borderRadius: 16,
+    backgroundColor: "#E7F0E8",
+  },
+  visitaTitulo: { color: C.green, fontWeight: "900", fontSize: 13 },
+  visitaTexto: { color: C.green, fontSize: 13, marginTop: 2 },
+
   screen: {
     flex: 1,
     backgroundColor: C.cream,

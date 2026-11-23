@@ -68,6 +68,9 @@ function getIcon(tipo) {
     case "inspeccion":
       return "clipboard-outline";
 
+    case "visita":
+      return "calendar-outline";
+
     default:
       return "notifications-outline";
   }
@@ -272,6 +275,7 @@ function colorDe(tipo) {
     case "revision":
       return "#B07A00";
     case "inspeccion":
+    case "visita":
       return "#2878D9";
     default:
       return UI.action;

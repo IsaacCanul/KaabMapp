@@ -174,7 +174,7 @@ export function construirFormularioBackend(
       enteroNoNegativo(
         item.jobones ??
           item.cantidad_jobones,
-        "Jobones"
+        "Hobones"
       );
 
     if (
@@ -182,7 +182,7 @@ export function construirFormularioBackend(
         cantidad_jobones === 0
     ) {
       throw new Error(
-        "Cada especie necesita al menos una caja o un jobón."
+        "Cada especie necesita al menos una caja o un hobón."
       );
     }
 
