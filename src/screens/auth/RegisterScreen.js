@@ -28,6 +28,7 @@ import {
 } from "../../services/authApi";
 
 import {
+  AVISO_PRIVACIDAD_VERSION,
   TERMINOS_VERSION,
 } from "../../legal/terminos";
 
@@ -237,6 +238,9 @@ export default function RegisterScreen({
             password,
             terminosVersion:
               TERMINOS_VERSION,
+
+            avisoPrivacidadVersion:
+              AVISO_PRIVACIDAD_VERSION,
           });
 
         console.log(

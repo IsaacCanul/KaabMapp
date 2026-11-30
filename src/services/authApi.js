@@ -32,6 +32,7 @@ export async function registerRequest({
   institucion,
   password,
   terminosVersion,
+  avisoPrivacidadVersion,
 }) {
   const finalNombre =
     String(
@@ -97,15 +98,25 @@ export async function registerRequest({
             finalInstitucion ||
             null,
 
-          // Constancia de la aceptación de términos y aviso de privacidad.
-          terminos_version:
+          /*
+           * Constancia de aceptación. El disparador handle_new_user del
+           * backend exige estos cuatro campos con estos nombres; sin
+           * ellos rechaza el registro ("Database error saving new user").
+           */
+          acepto_terminos:
+            Boolean(terminosVersion),
+
+          acepto_aviso_privacidad:
+            Boolean(avisoPrivacidadVersion ?? terminosVersion),
+
+          version_terminos:
             terminosVersion ??
             null,
 
-          terminos_aceptados_en:
-            terminosVersion
-              ? new Date().toISOString()
-              : null,
+          version_aviso_privacidad:
+            avisoPrivacidadVersion ??
+            terminosVersion ??
+            null,
         },
       },
     });

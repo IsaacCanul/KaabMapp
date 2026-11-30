@@ -9,12 +9,14 @@ import ExploreStack from "./stacks/ExploreStack";
 import AccountStack from "./stacks/AccountStack";
 import MyRecordsStack from "./stacks/MyRecordsStack";
 import InspectionsStack from "./stacks/InspectionsStack";
+import CoordinacionStack from "./stacks/CoordinacionStack";
 
 import { useAuth } from "../context/AuthContext";
 import { COLORS } from "../theme/colors";
 
 const Tab = createBottomTabNavigator();
 const FIELD_WORKER_ROLE_ID = 4;
+const COORDINATOR_ROLE_ID = 3;
 
 export default function MainTabs() {
   const { isAuthenticated, perfil, loading } = useAuth();
@@ -25,11 +27,19 @@ export default function MainTabs() {
     isAuthenticated &&
     Number(perfil?.rol_id) === FIELD_WORKER_ROLE_ID;
 
+  // Solo con perfil activo; el backend vuelve a validar el rol en cada RPC.
+  const isCoordinator =
+    isAuthenticated &&
+    perfil?.activo !== false &&
+    Number(perfil?.rol_id) === COORDINATOR_ROLE_ID;
+
   const navigatorKey = !isAuthenticated
     ? "guest"
     : isFieldWorker
       ? "field-worker"
-      : "registered-user";
+      : isCoordinator
+        ? "coordinator"
+        : "registered-user";
 
   if (loading) return null;
 
@@ -45,6 +55,7 @@ export default function MainTabs() {
       "shield-checkmark-outline",
       "shield-checkmark",
     ],
+    Coordinación: ["git-network-outline", "git-network"],
     Cuenta: ["person-outline", "person"],
   };
 
@@ -111,6 +122,11 @@ export default function MainTabs() {
           // Etiqueta corta para que quepa en la barra; el nombre
           // de la ruta se conserva porque Perfil navega con él.
           options={{ tabBarLabel: "Revisiones" }}
+        />
+      ) : isCoordinator ? (
+        <Tab.Screen
+          name="Coordinación"
+          component={CoordinacionStack}
         />
       ) : (
         <Tab.Screen

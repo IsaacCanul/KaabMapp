@@ -29,7 +29,8 @@
         {
           "color": "#075A3D"
         }
-      ]
+      ],
+      "expo-sharing"
     ],
     "scheme": "kaabmap"
   }

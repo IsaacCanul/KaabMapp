@@ -3,6 +3,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  Image,
   Modal,
   Platform,
   Pressable,
@@ -30,6 +31,18 @@ import {
   ventanaFormulario,
 } from "../../services/fichaTecnicaApi";
 import { getEspeciesRequest } from "../../services/especiesApi";
+import * as ImagePicker from "expo-image-picker";
+import PhotoViewer from "../../components/PhotoViewer";
+import {
+  CAMPOS_MONITOREO,
+  MAX_EVIDENCIAS,
+  guardarMonitoreoRequest,
+  hayMonitoreo,
+  listarEvidenciasRequest,
+  monitoreoVacio,
+  obtenerMonitoreoRequest,
+  subirEvidenciaRequest,
+} from "../../services/evidenciasVisitaApi";
 import BeeIcon from "../../components/BeeIcons";
 import { COLORS, formatearFecha } from "./inspectionsShared";
 
@@ -206,6 +219,13 @@ export default function FichaTecnicaScreen({ navigation, route }) {
   const [revisiones, setRevisiones] = useState([]);
   const [catalogo, setCatalogo] = useState([]);
   const [eligiendo, setEligiendo] = useState(false);
+  const [monitoreo, setMonitoreo] = useState(monitoreoVacio());
+  const [evidencias, setEvidencias] = useState([]);
+  const [visitaId, setVisitaId] = useState(visita.visita_tecnica_id ?? null);
+  const [subiendo, setSubiendo] = useState(false);
+  // Fotos elegidas que todavía no se suben: se pueden quitar.
+  const [pendientes, setPendientes] = useState([]);
+  const [fotoAbierta, setFotoAbierta] = useState(null);
 
   const [cargando, setCargando] = useState(true);
   const [guardando, setGuardando] = useState(false);
@@ -267,6 +287,22 @@ export default function FichaTecnicaScreen({ navigation, route }) {
         setRevisiones(servidor.revisiones);
       }
 
+      if (visita.visita_tecnica_id && !ejemplo) {
+        const [mon, fotos] = await Promise.all([
+          obtenerMonitoreoRequest(visita.visita_tecnica_id).catch(() => null),
+          listarEvidenciasRequest(visita.visita_tecnica_id).catch(() => []),
+        ]);
+        if (!activo) return;
+        if (local?.monitoreo && editableServidor) setMonitoreo({ ...monitoreoVacio(), ...local.monitoreo });
+        else if (mon) setMonitoreo(mon);
+        setEvidencias(fotos);
+      } else if (local?.monitoreo) {
+        setMonitoreo({ ...monitoreoVacio(), ...local.monitoreo });
+      }
+      if (Array.isArray(local?.fotosPendientes) && editableServidor) {
+        setPendientes(local.fotosPendientes);
+      }
+
       setCargando(false);
       listo.current = true;
     })();
@@ -279,8 +315,14 @@ export default function FichaTecnicaScreen({ navigation, route }) {
   // Copia en el teléfono mientras se captura (por si no hay señal).
   useEffect(() => {
     if (!listo.current || soloLectura) return;
-    guardarBorradorFicha(asignacionId, { respuestas, especies, observaciones });
-  }, [respuestas, especies, observaciones, asignacionId, soloLectura]);
+    guardarBorradorFicha(asignacionId, {
+      respuestas,
+      especies,
+      observaciones,
+      monitoreo,
+      fotosPendientes: pendientes,
+    });
+  }, [respuestas, especies, observaciones, monitoreo, pendientes, asignacionId, soloLectura]);
 
   /* ---------- Derivados ---------- */
 
@@ -317,13 +359,37 @@ export default function FichaTecnicaScreen({ navigation, route }) {
   const quitarEspecie = (id) =>
     setEspecies((lista) => lista.filter((e) => e.especie_id !== id));
 
+  const subirPendientes = async (id) => {
+    if (!pendientes.length) return 0;
+    setSubiendo(true);
+    let subidas = 0;
+    try {
+      for (const foto of pendientes) {
+        const nueva = await subirEvidenciaRequest(id, foto);
+        setEvidencias((lista) => [...lista, nueva]);
+        setPendientes((lista) => lista.filter((f) => f.key !== foto.key));
+        subidas += 1;
+      }
+    } finally {
+      setSubiendo(false);
+    }
+    return subidas;
+  };
+
   const guardarBorrador = async () => {
     setGuardando(true);
     setError("");
     try {
-      await guardarBorradorServidorRequest(asignacionId, { respuestas, especies, observaciones });
+      const id = await guardarBorradorServidorRequest(asignacionId, { respuestas, especies, observaciones });
+      if (id) setVisitaId(id);
+      if (hayMonitoreo(monitoreo)) await guardarMonitoreoRequest(asignacionId, monitoreo);
       setEstado((e) => e ?? "borrador");
-      setMensaje("Borrador guardado en el servidor.");
+      const subidas = await subirPendientes(id ?? visitaId);
+      setMensaje(
+        subidas
+          ? `Borrador guardado en el servidor con ${subidas} fotografía(s) nueva(s).`
+          : "Borrador guardado en el servidor."
+      );
     } catch (e) {
       setError((e?.message ?? "No se pudo guardar.") + " Lo capturado sigue en este teléfono.");
     } finally {
@@ -347,7 +413,13 @@ export default function FichaTecnicaScreen({ navigation, route }) {
     setEnviando(true);
     setError("");
     try {
-      await enviarFichaTecnicaRequest(asignacionId, { respuestas, especies, observaciones });
+      if (pendientes.length) {
+        // Las fotos solo se pueden subir antes del envío.
+        const id = await guardarBorradorServidorRequest(asignacionId, { respuestas, especies, observaciones });
+        if (id) setVisitaId(id);
+        await subirPendientes(id ?? visitaId);
+      }
+      await enviarFichaTecnicaRequest(asignacionId, { respuestas, especies, observaciones, monitoreo });
       aviso(
         "Formulario enviado",
         "El coordinador de campo lo revisará. Si pide correcciones, aparecerá de nuevo en tus asignados con su comentario."
@@ -359,6 +431,46 @@ export default function FichaTecnicaScreen({ navigation, route }) {
       setEnviando(false);
     }
   };
+
+  // Fotos de evidencia: primero quedan «por subir» (se pueden quitar);
+  // se suben al guardar el borrador o al enviar.
+  const agregarFoto = async (origen) => {
+    if (evidencias.length + pendientes.length >= MAX_EVIDENCIAS) {
+      setError(`Puedes agregar hasta ${MAX_EVIDENCIAS} fotografías por visita.`);
+      return;
+    }
+    setError("");
+    try {
+      const permiso =
+        origen === "camara"
+          ? await ImagePicker.requestCameraPermissionsAsync()
+          : await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!permiso.granted) {
+        setError(origen === "camara" ? "Se necesita permiso para usar la cámara." : "Se necesita permiso para ver tus fotos.");
+        return;
+      }
+      const opciones = { mediaTypes: ["images"], quality: 0.7 };
+      const r =
+        origen === "camara"
+          ? await ImagePicker.launchCameraAsync(opciones)
+          : await ImagePicker.launchImageLibraryAsync(opciones);
+      if (r.canceled || !r.assets?.[0]?.uri) return;
+      const asset = r.assets[0];
+      setPendientes((lista) => [
+        ...lista,
+        {
+          key: `${Date.now()}-${lista.length}`,
+          uri: asset.uri,
+          mimeType: asset.mimeType || "image/jpeg",
+        },
+      ]);
+    } catch (e) {
+      setError(e?.message ?? "No se pudo agregar la fotografía.");
+    }
+  };
+
+  const quitarPendiente = (key) =>
+    setPendientes((lista) => lista.filter((f) => f.key !== key));
 
   /* ---------- Pantalla ---------- */
 
@@ -548,6 +660,112 @@ export default function FichaTecnicaScreen({ navigation, route }) {
             placeholderTextColor={COLORS.gray}
           />
 
+          {/* MONITOREO */}
+          <Text style={styles.label}>4. Monitoreo de la visita</Text>
+          <Text style={styles.progress}>
+            Lo que encontraste y lo que hiciste en esta visita. Cada visita guarda su propio monitoreo.
+          </Text>
+          {CAMPOS_MONITOREO.map((c) => (
+            <View key={c.id} style={styles.monitoreoCampo}>
+              <Text style={styles.monitoreoTitulo}>{c.titulo}</Text>
+              {soloLectura ? (
+                <Text style={styles.monitoreoTexto}>{monitoreo[c.id] || "—"}</Text>
+              ) : (
+                <TextInput
+                  style={styles.monitoreoInput}
+                  value={monitoreo[c.id]}
+                  onChangeText={(t) => setMonitoreo((m) => ({ ...m, [c.id]: t }))}
+                  multiline
+                  textAlignVertical="top"
+                  maxLength={5000}
+                  placeholder={c.placeholder}
+                  placeholderTextColor={COLORS.gray}
+                />
+              )}
+            </View>
+          ))}
+
+          {/* EVIDENCIAS */}
+          <Text style={styles.label}>5. Fotografías de evidencia</Text>
+          <Text style={styles.progress}>
+            {evidencias.length + pendientes.length} de {MAX_EVIDENCIAS} · JPG, PNG o WebP de hasta 5 MB.
+          </Text>
+          <View style={styles.fotos}>
+            {evidencias.map((f, i) => (
+              <TouchableOpacity
+                key={String(f.id ?? i)}
+                onPress={() => setFotoAbierta(i)}
+                accessibilityLabel={`Ver fotografía ${i + 1}`}
+              >
+                {f.uri ? (
+                  <Image source={{ uri: f.uri }} style={styles.foto} />
+                ) : (
+                  <View style={[styles.foto, styles.fotoVacia]}>
+                    <Ionicons name="image-outline" size={22} color={COLORS.gray} />
+                  </View>
+                )}
+              </TouchableOpacity>
+            ))}
+            {pendientes.map((f) => (
+              <View key={f.key}>
+                <Image source={{ uri: f.uri }} style={[styles.foto, styles.fotoPendiente]} />
+                <View style={styles.fotoEtiqueta}>
+                  <Text style={styles.fotoEtiquetaText}>Por subir</Text>
+                </View>
+                {!subiendo && (
+                  <TouchableOpacity
+                    style={styles.fotoQuitar}
+                    onPress={() => quitarPendiente(f.key)}
+                    accessibilityLabel="Quitar esta fotografía"
+                    hitSlop={8}
+                  >
+                    <Ionicons name="close" size={16} color="white" />
+                  </TouchableOpacity>
+                )}
+              </View>
+            ))}
+            {subiendo && (
+              <View style={[styles.foto, styles.fotoVacia]}>
+                <ActivityIndicator color={COLORS.green} />
+              </View>
+            )}
+          </View>
+          {evidencias.length === 0 && soloLectura && (
+            <Text style={styles.progress}>Sin fotografías.</Text>
+          )}
+          {!soloLectura && !ejemplo && evidencias.length + pendientes.length < MAX_EVIDENCIAS && (
+            <View style={styles.fotoBotones}>
+              {Platform.OS !== "web" && (
+                <TouchableOpacity
+                  style={[styles.fotoBoton, subiendo && { opacity: 0.5 }]}
+                  onPress={() => agregarFoto("camara")}
+                  disabled={subiendo}
+                  accessibilityRole="button"
+                >
+                  <Ionicons name="camera-outline" size={18} color={COLORS.green} />
+                  <Text style={styles.fotoBotonText}>Tomar foto</Text>
+                </TouchableOpacity>
+              )}
+              <TouchableOpacity
+                style={[styles.fotoBoton, subiendo && { opacity: 0.5 }]}
+                onPress={() => agregarFoto("galeria")}
+                disabled={subiendo}
+                accessibilityRole="button"
+              >
+                <Ionicons name="images-outline" size={18} color={COLORS.green} />
+                <Text style={styles.fotoBotonText}>Elegir de la galería</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+          {!soloLectura && (evidencias.length > 0 || pendientes.length > 0) && (
+            <Text style={styles.hint}>
+              {pendientes.length
+                ? "Las fotos «Por subir» se suben al guardar el borrador o al enviar; antes puedes quitarlas con la ✕. "
+                : ""}
+              {evidencias.length ? "Las fotografías ya subidas no se pueden quitar." : ""}
+            </Text>
+          )}
+
           {!!error && (
             <View style={styles.errorBox}>
               <Ionicons name="alert-circle-outline" size={20} color={COLORS.red} />
@@ -611,6 +829,13 @@ export default function FichaTecnicaScreen({ navigation, route }) {
           )}
         </ScrollView>
       )}
+
+      <PhotoViewer
+        visible={fotoAbierta !== null}
+        photos={evidencias.map((f) => f.uri).filter(Boolean)}
+        initialIndex={fotoAbierta ?? 0}
+        onClose={() => setFotoAbierta(null)}
+      />
 
       {/* ELEGIR ESPECIE */}
       <Modal visible={eligiendo} transparent animationType="fade" onRequestClose={() => setEligiendo(false)}>
@@ -842,6 +1067,60 @@ const styles = StyleSheet.create({
     marginTop: 10,
   },
   outlineText: { color: COLORS.primary, fontSize: 15, fontWeight: "900" },
+  monitoreoCampo: { marginTop: 12 },
+  monitoreoTitulo: { fontSize: 14, fontWeight: "800", color: COLORS.green, marginBottom: 6 },
+  monitoreoTexto: { fontSize: 14, color: "#15261F", lineHeight: 20 },
+  monitoreoInput: {
+    minHeight: 72,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    backgroundColor: COLORS.white,
+    padding: 12,
+    fontSize: 14,
+    color: "#15261F",
+  },
+  fotos: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 10 },
+  foto: { width: 96, height: 96, borderRadius: 14, backgroundColor: "#EEE" },
+  fotoVacia: { alignItems: "center", justifyContent: "center" },
+  fotoPendiente: { opacity: 0.85, borderWidth: 2, borderColor: "#E4A916" },
+  fotoEtiqueta: {
+    position: "absolute",
+    left: 6,
+    bottom: 6,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 8,
+    backgroundColor: "#E4A916",
+  },
+  fotoEtiquetaText: { color: "white", fontSize: 10, fontWeight: "900" },
+  fotoQuitar: {
+    position: "absolute",
+    top: -6,
+    right: -6,
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: "#B42318",
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 2,
+    borderColor: "white",
+  },
+  fotoBotones: { flexDirection: "row", gap: 8, marginTop: 12 },
+  fotoBoton: {
+    flex: 1,
+    flexDirection: "row",
+    gap: 6,
+    alignItems: "center",
+    justifyContent: "center",
+    height: 44,
+    borderRadius: 22,
+    borderWidth: 1.5,
+    borderColor: COLORS.green,
+    backgroundColor: COLORS.white,
+  },
+  fotoBotonText: { color: COLORS.green, fontWeight: "800", fontSize: 13 },
   hint: { fontSize: 12, color: COLORS.gray, textAlign: "center", marginTop: 10, lineHeight: 17 },
 
   revision: {

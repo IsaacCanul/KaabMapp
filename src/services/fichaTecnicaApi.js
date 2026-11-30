@@ -1,6 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import { supabase } from "../lib/supabase";
+import { guardarMonitoreoRequest, hayMonitoreo } from "./evidenciasVisitaApi";
 
 
 /* =====================================================
@@ -297,6 +298,11 @@ export async function enviarFichaTecnicaRequest(asignacionId, captura) {
   if (problema) throw new Error(problema);
 
   const visitaId = await guardarBorradorServidorRequest(asignacionId, captura);
+
+  // El monitoreo solo se puede guardar antes de enviar (borrador o corrección).
+  if (hayMonitoreo(captura.monitoreo)) {
+    await guardarMonitoreoRequest(asignacionId, captura.monitoreo);
+  }
 
   const { error } = await supabase.rpc("enviar_formulario_tecnico_detallado", {
     p_visita_tecnica_id: visitaId,

@@ -247,6 +247,9 @@ export default function ProfileScreen({
     rolNombre
   );
 
+  // Coordinador de campo (rol 3): su trabajo está en la pestaña Coordinación.
+  const isCoordinator = Number(rolId) === 3;
+
 
   /* =========================================
      CARGAR PERFIL
@@ -938,18 +941,44 @@ export default function ProfileScreen({
         =================================== */}
 
         <Text style={styles.sectionTitle}>
-          {isFieldWorker ? "Trabajo de campo" : "Mis herramientas"}
+          {isFieldWorker || isCoordinator ? "Trabajo de campo" : "Mis herramientas"}
         </Text>
 
         <View style={styles.toolsGrid}>
-          {isFieldWorker
-            ? herramienta({
-                icon: "lupa",
-                color: UI.action,
-                title: "Mis inspecciones",
-                subtitle: "Meliponarios asignados y visitas técnicas",
-                onPress: irAMisInspecciones,
-              })
+          {isCoordinator
+            ? [
+                herramienta({
+                  icon: "panal",
+                  color: UI.action,
+                  title: "Coordinación",
+                  subtitle: "Visitas, revisiones técnicas y grupos",
+                  onPress: () => navigation.getParent()?.navigate("Coordinación"),
+                }),
+                herramienta({
+                  icon: "visita",
+                  color: UI.honey,
+                  title: "Reportes",
+                  subtitle: "Dashboard y PDF de coordinación",
+                  onPress: () => navigation.navigate("Dashboard", { rol: "coordinador" }),
+                }),
+              ]
+            : isFieldWorker
+            ? [
+                herramienta({
+                  icon: "lupa",
+                  color: UI.action,
+                  title: "Mis inspecciones",
+                  subtitle: "Meliponarios asignados y visitas técnicas",
+                  onPress: irAMisInspecciones,
+                }),
+                herramienta({
+                  icon: "visita",
+                  color: UI.honey,
+                  title: "Reportes",
+                  subtitle: "Dashboard y PDF de tu actividad",
+                  onPress: () => navigation.navigate("Dashboard", { rol: "trabajador" }),
+                }),
+              ]
             : [
                 herramienta({
                   icon: "jobon",
@@ -964,6 +993,13 @@ export default function ProfileScreen({
                   title: "Mis productos",
                   subtitle: "Miel, propóleo y más",
                   onPress: () => navigation.navigate("Products"),
+                }),
+                herramienta({
+                  icon: "panal",
+                  color: UI.action,
+                  title: "Reportes",
+                  subtitle: "Dashboard y PDF de tus meliponarios",
+                  onPress: () => navigation.navigate("Dashboard", { rol: "cliente" }),
                 }),
               ]}
         </View>
