@@ -29,6 +29,12 @@ import {
   guardarBorradorRemoto,
 } from "../../services/guardarBorradorRemoto";
 
+import NetInfo from "@react-native-community/netinfo";
+
+import { enqueueMeliponarioRegistration } from "../../services/registrationSync";
+
+import { MENSAJE_SIN_CONEXION } from "../../lib/redSinConexion";
+
 import {
   MAX_FOTOS,
   MIN_FOTOS,
@@ -234,11 +240,29 @@ export default function RegisterStep5Screen({
     setError("");
     setUploadedCount(0);
 
+    const formulario = {
+      ...draft,
+      nombre: nombreFinal,
+    };
+
+    // Sin señal: el registro y sus fotos se guardan en el teléfono y se
+    // suben solos cuando vuelva la conexión (SyncProvider).
+    const guardarEnTelefono = async () => {
+      await enqueueMeliponarioRegistration(formulario);
+      aviso(
+        "Guardado en este teléfono",
+        "No hay conexión a internet. Tu registro y sus fotografías quedaron " +
+        "guardados en el teléfono y se subirán automáticamente cuando vuelva la señal. " +
+        "Lo verás en «Mis registros» como pendiente de subir." +
+        (Object.keys(productos).length
+          ? "\n\nLos productos que elegiste también se agregarán al subirse."
+          : "")
+      );
+      resetDraft();
+      navigation.navigate("MyMeliponarios");
+    };
+
     try {
-      const formulario = {
-        ...draft,
-        nombre: nombreFinal,
-      };
 
       if (editandoAprobado) {
         await enviarSolicitudCambioRequest(formulario, {
@@ -258,6 +282,12 @@ export default function RegisterStep5Screen({
 
         resetDraft();
         navigation.navigate(destino);
+        return;
+      }
+
+      const red = await NetInfo.fetch();
+      if (red.isConnected === false || red.isInternetReachable === false) {
+        await guardarEnTelefono();
         return;
       }
 
@@ -325,6 +355,17 @@ export default function RegisterStep5Screen({
         "MyMeliponarios"
       );
     } catch (err) {
+      // Se perdió la señal a la mitad: se guarda en el teléfono.
+      const mensaje = String(err?.message ?? "");
+      if (!editandoAprobado && (mensaje.includes(MENSAJE_SIN_CONEXION) || mensaje.includes("Conéctate a Internet"))) {
+        try {
+          await guardarEnTelefono();
+          return;
+        } catch (e) {
+          setError(e?.message ?? "No se pudo guardar en el teléfono.");
+          return;
+        }
+      }
       /*
        * NO limpiar el formulario.
        *
@@ -533,7 +574,7 @@ export default function RegisterStep5Screen({
             : editandoAprobado
             ? "Las fotografías nuevas se guardan con la solicitud y " +
               "solo se publican si aprueban los cambios."
-            : "Las fotografías se subirán directamente a Supabase Storage."}
+            : "Las fotografías se suben junto con el borrador."}
 
           {"\n\n"}
 
@@ -543,8 +584,9 @@ export default function RegisterStep5Screen({
             : editandoAprobado
             ? "Necesitas conexión a Internet. Al enviar, la solicitud " +
               "pasa directo a revisión."
-            : "Necesitas conexión a Internet. El borrador no se enviará " +
-              "automáticamente a revisión."}
+            : "Si no tienes señal, el borrador y sus fotos se guardan en " +
+              "este teléfono y se suben solos al volver la conexión. " +
+              "No se envía automáticamente a revisión."}
         </Text>
       </View>
 

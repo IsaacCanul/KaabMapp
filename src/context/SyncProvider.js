@@ -13,6 +13,32 @@ import {
   syncPendingRegistrations,
 } from "../services/registrationSync";
 
+import {
+  precargarCatalogoUbicaciones,
+} from "../services/ubicacionesApi";
+
+import {
+  getEspeciesRequest,
+} from "../services/especiesApi";
+
+import {
+  listarCatalogoProductosRequest,
+} from "../services/meliponarioClienteApi";
+
+// Catálogos que usa el registro; al consultarlos con señal quedan
+// guardados en el teléfono para registrar sin conexión.
+function precargarCatalogos() {
+  return Promise.allSettled([
+    precargarCatalogoUbicaciones(),
+    getEspeciesRequest(),
+    listarCatalogoProductosRequest(),
+  ]).then((r) =>
+    r
+      .filter((x) => x.status === "rejected")
+      .forEach((x) => console.warn("ERROR CATÁLOGO SIN CONEXIÓN:", x.reason?.message))
+  );
+}
+
 
 export default function SyncProvider({
   children,
@@ -35,6 +61,10 @@ export default function SyncProvider({
         state.isConnected === true &&
         state.isInternetReachable !== false
       ) {
+        // Municipios, localidades, especies y productos para
+        // registrar sin conexión.
+        precargarCatalogos();
+
         syncPendingRegistrations().catch(
           (error) => {
             console.warn(

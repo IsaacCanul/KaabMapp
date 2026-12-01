@@ -57,6 +57,10 @@ import {
 import ModernHeader from "../../components/ModernHeader";
 import FilterSelect from "../../components/FilterSelect";
 import {
+  getPendingRegistrations,
+  syncPendingRegistrations,
+} from "../../services/registrationSync";
+import {
   DIAS_MAX_CALENDARIO,
   TIPOS_VISITA,
   formatearProgramacion,
@@ -376,6 +380,8 @@ export default function MyMeliponariosScreen({
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
   const [visitas, setVisitas] = useState({}); // meliponario_id -> próxima visita
+  const [enTelefono, setEnTelefono] = useState([]); // registros guardados sin conexión
+  const [subiendoPendientes, setSubiendoPendientes] = useState(false);
 
   const recargar = useCallback(() => {
     setRevision((n) => n + 1);
@@ -392,6 +398,11 @@ export default function MyMeliponariosScreen({
       );
 
       let activo = true;
+
+      // Registros guardados en el teléfono sin conexión.
+      getPendingRegistrations()
+        .then((l) => activo && setEnTelefono(l))
+        .catch(() => {});
 
       // Próximas visitas técnicas (consulta aparte; si falla no estorba).
       const hoy = hoyMexico();
@@ -977,6 +988,65 @@ export default function MyMeliponariosScreen({
             </View>
           </TouchableOpacity>
 
+          {/* GUARDADOS EN EL TELÉFONO (SIN CONEXIÓN) */}
+
+          {enTelefono.length > 0 && (
+            <View style={styles.pendientesBox}>
+              <View style={styles.pendientesCabeza}>
+                <Ionicons name="phone-portrait-outline" size={20} color="#8A5A00" />
+                <Text style={styles.pendientesTitulo}>
+                  Guardados en este teléfono ({enTelefono.length})
+                </Text>
+              </View>
+              <Text style={styles.pendientesTexto}>
+                Se suben automáticamente cuando hay conexión.
+              </Text>
+              {enTelefono.map((job) => (
+                <View key={job.id} style={styles.pendienteFila}>
+                  <Text style={styles.pendienteNombre} numberOfLines={1}>
+                    {job.draft?.nombre || "Meliponario sin nombre"}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.pendienteEstado,
+                      job.status === "needs_action" && { color: "#B42318" },
+                    ]}
+                  >
+                    {job.status === "needs_action"
+                      ? `Requiere revisión: ${job.lastError ?? ""}`
+                      : job.status === "syncing"
+                        ? "Subiendo…"
+                        : job.status === "photos_pending"
+                          ? "Datos subidos · faltan fotos"
+                          : "Pendiente de subir"}
+                  </Text>
+                </View>
+              ))}
+              <TouchableOpacity
+                style={[styles.pendientesBoton, subiendoPendientes && { opacity: 0.6 }]}
+                disabled={subiendoPendientes}
+                onPress={async () => {
+                  setSubiendoPendientes(true);
+                  try {
+                    await syncPendingRegistrations();
+                  } catch (e) {
+                    console.warn("SUBIR PENDIENTES", e?.message);
+                  } finally {
+                    setSubiendoPendientes(false);
+                    recargar();
+                  }
+                }}
+                accessibilityRole="button"
+              >
+                {subiendoPendientes ? (
+                  <ActivityIndicator color="white" />
+                ) : (
+                  <Text style={styles.pendientesBotonTexto}>Subir ahora</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          )}
+
           {/* BUSCAR POR NOMBRE */}
 
           {registros.length > 0 && (
@@ -1362,6 +1432,31 @@ export default function MyMeliponariosScreen({
 const SOMBRA = "0px 4px 14px rgba(6, 73, 46, 0.12)";
 
 const styles = StyleSheet.create({
+  pendientesBox: {
+    marginTop: -4,
+    marginBottom: 16,
+    padding: 14,
+    borderRadius: 20,
+    backgroundColor: "#FFF6DF",
+    borderWidth: 1,
+    borderColor: "#F1D9A0",
+  },
+  pendientesCabeza: { flexDirection: "row", alignItems: "center", gap: 8 },
+  pendientesTitulo: { color: "#8A5A00", fontWeight: "900", fontSize: 15 },
+  pendientesTexto: { color: "#8A5A00", fontSize: 12, marginTop: 4 },
+  pendienteFila: { marginTop: 10, paddingTop: 10, borderTopWidth: 1, borderTopColor: "#F1D9A0" },
+  pendienteNombre: { color: "#15261F", fontWeight: "800", fontSize: 14 },
+  pendienteEstado: { color: "#8A5A00", fontSize: 12, marginTop: 2 },
+  pendientesBoton: {
+    marginTop: 12,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: "#8A5A00",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  pendientesBotonTexto: { color: "white", fontWeight: "900", fontSize: 14 },
+
   search: {
     flexDirection: "row",
     alignItems: "center",

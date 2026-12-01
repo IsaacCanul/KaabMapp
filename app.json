@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "kaabmap-app",
+    "name": "KaabMap",
     "slug": "kaabmap-app",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -11,11 +11,13 @@
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#FCFAF2",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
-      }
+      },
+      "package": "mx.kaabmap.app",
+      "versionCode": 1
     },
     "web": {
       "favicon": "./assets/favicon.png"

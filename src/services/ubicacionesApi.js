@@ -1,6 +1,24 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
+
 import {
   supabase,
 } from "../lib/supabase";
+
+/*
+ * Catálogo de municipios y localidades.
+ *
+ * Se consulta en línea y, además, se guarda completo en el teléfono
+ * (agrupado por municipio) para poder registrar sin conexión. Se
+ * descarga en segundo plano la primera vez que hay sesión y señal, y
+ * se renueva cada 15 días. El catálogo es público para cualquier
+ * cuenta, por eso no se borra al cerrar sesión.
+ */
+
+const CLAVE = "kaabmap:catalogo:v1:";
+const CLAVE_MUNICIPIOS = `${CLAVE}municipios`;
+const CLAVE_FECHA = `${CLAVE}fecha`;
+const claveLocalidades = (municipioId) => `${CLAVE}loc:${municipioId}`;
+const VIGENCIA_MS = 15 * 24 * 60 * 60 * 1000;
 
 
 /* =====================================================
@@ -45,23 +63,77 @@ async function allPages(
 
 
 /* =====================================================
+   COPIA EN EL TELÉFONO
+===================================================== */
+
+async function leerJson(clave) {
+  try {
+    const t = await AsyncStorage.getItem(clave);
+    return t ? JSON.parse(t) : null;
+  } catch {
+    return null;
+  }
+}
+
+// Localidades guardadas en forma compacta: [id, nombre].
+const expandir = (municipioId, filas) =>
+  (filas ?? []).map(([id, nombre]) => ({
+    id,
+    nombre,
+    municipio_id: municipioId,
+    activo: true,
+  }));
+
+async function guardarLocalidades(municipioId, localidades) {
+  try {
+    await AsyncStorage.setItem(
+      claveLocalidades(municipioId),
+      JSON.stringify(localidades.map((l) => [l.id, l.nombre]))
+    );
+  } catch {
+    // Sin espacio: se seguirá consultando en línea.
+  }
+}
+
+// Usa la consulta en línea; si falla (sin señal), la copia guardada.
+async function conCopia(enLinea, deCopia) {
+  try {
+    return await enLinea();
+  } catch (error) {
+    const copia = await deCopia();
+    if (copia && copia.length) return copia;
+    throw error;
+  }
+}
+
+
+/* =====================================================
    MUNICIPIOS ACTIVOS
 ===================================================== */
 
 export function getMunicipiosRequest() {
-  return allPages(
-    () =>
-      supabase
-        .from("municipios")
-        .select(
-          "id,nombre,activo"
-        )
-        .eq(
-          "activo",
-          true
-        )
-        .order("nombre")
-        .order("id")
+  return conCopia(
+    async () => {
+      const data = await allPages(
+        () =>
+          supabase
+            .from("municipios")
+            .select(
+              "id,nombre,activo"
+            )
+            .eq(
+              "activo",
+              true
+            )
+            .order("nombre")
+            .order("id")
+      );
+      if (data.length) {
+        AsyncStorage.setItem(CLAVE_MUNICIPIOS, JSON.stringify(data)).catch(() => {});
+      }
+      return data;
+    },
+    () => leerJson(CLAVE_MUNICIPIOS)
   );
 }
 
@@ -77,23 +149,30 @@ export function getLocalidadesByMunicipioRequest(
     return Promise.resolve([]);
   }
 
-  return allPages(
-    () =>
-      supabase
-        .from("localidades")
-        .select(
-          "id,nombre,municipio_id,activo"
-        )
-        .eq(
-          "municipio_id",
-          municipioId
-        )
-        .eq(
-          "activo",
-          true
-        )
-        .order("nombre")
-        .order("id")
+  return conCopia(
+    async () => {
+      const data = await allPages(
+        () =>
+          supabase
+            .from("localidades")
+            .select(
+              "id,nombre,municipio_id,activo"
+            )
+            .eq(
+              "municipio_id",
+              municipioId
+            )
+            .eq(
+              "activo",
+              true
+            )
+            .order("nombre")
+            .order("id")
+      );
+      if (data.length) guardarLocalidades(municipioId, data);
+      return data;
+    },
+    async () => expandir(municipioId, await leerJson(claveLocalidades(municipioId)))
   );
 }
 
@@ -146,4 +225,52 @@ export async function getLocalidadesByIdsRequest(
   }
 
   return all;
+}
+
+
+/* =====================================================
+   DESCARGA COMPLETA PARA USO SIN CONEXIÓN
+===================================================== */
+
+let descargando = null;
+
+export function precargarCatalogoUbicaciones({ forzar = false } = {}) {
+  if (descargando) return descargando;
+
+  descargando = (async () => {
+    const fecha = Number(await AsyncStorage.getItem(CLAVE_FECHA).catch(() => 0)) || 0;
+    if (!forzar && Date.now() - fecha < VIGENCIA_MS) return false;
+
+    const municipios = await getMunicipiosRequest();
+
+    const todas = await allPages(
+      () =>
+        supabase
+          .from("localidades")
+          .select("id,nombre,municipio_id")
+          .eq("activo", true)
+          .order("municipio_id")
+          .order("nombre")
+          .order("id")
+          // Ya se guarda aquí; que no se duplique en la copia general.
+          .setHeader("x-kaabmap-sin-copia", "1"),
+      1000
+    );
+
+    const porMunicipio = new Map(municipios.map((m) => [m.id, []]));
+    for (const l of todas) {
+      if (!porMunicipio.has(l.municipio_id)) porMunicipio.set(l.municipio_id, []);
+      porMunicipio.get(l.municipio_id).push([l.id, l.nombre]);
+    }
+
+    await AsyncStorage.multiSet([
+      ...[...porMunicipio].map(([id, filas]) => [claveLocalidades(id), JSON.stringify(filas)]),
+      [CLAVE_FECHA, String(Date.now())],
+    ]);
+    return true;
+  })().finally(() => {
+    descargando = null;
+  });
+
+  return descargando;
 }

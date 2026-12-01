@@ -1,4 +1,6 @@
 import React, { useEffect } from "react";
+import SyncProvider from "../context/SyncProvider";
+import AvisoSinConexion from "../components/AvisoSinConexion";
 
 import * as Linking
   from "expo-linking";
@@ -112,6 +114,10 @@ export default function AppNavigator() {
 
       {/* Invitación a iniciar sesión (una sola vez, sin cuenta). */}
       <BienvenidaLoginModal />
+
+      {/* Sube los registros guardados sin conexión al volver la señal. */}
+      <SyncProvider />
+      <AvisoSinConexion />
     </NavigationContainer>
   );
 }

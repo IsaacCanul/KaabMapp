@@ -5,6 +5,9 @@ import {
 import * as Location
   from "expo-location";
 
+import NetInfo
+  from "@react-native-community/netinfo";
+
 
 /* =====================================================
    LÍMITES APROXIMADOS DE YUCATÁN
@@ -252,12 +255,29 @@ export async function obtenerUbicacionActual() {
   }
 
 
-  const position =
-    await Location.getCurrentPositionAsync({
+  // El GPS puede tardar (o no responder) bajo techo o sin señal: se
+  // espera hasta 25 s y, si no llega, se usa la última posición
+  // conocida del teléfono (si es de los últimos 10 minutos).
+  const ESPERA_MS = 25000;
+  let position = await Promise.race([
+    Location.getCurrentPositionAsync({
       accuracy:
-        Location.Accuracy.Highest,
-  });
+        Location.Accuracy.High,
+    }).catch(() => null),
+    new Promise((resolve) => setTimeout(() => resolve(null), ESPERA_MS)),
+  ]);
 
+  if (!position) {
+    position = await Location.getLastKnownPositionAsync({
+      maxAge: 10 * 60 * 1000,
+    }).catch(() => null);
+  }
+
+  if (!position) {
+    throw new Error(
+      "El GPS no respondió. Sal a un lugar abierto e inténtalo de nuevo, o toca el mapa para señalar el meliponario."
+    );
+  }
 
   return {
     latitude:
@@ -322,7 +342,31 @@ async function direccionDesdeMapTiler(latitude, longitude) {
 }
 
 
-export async function obtenerDireccionDesdeCoordenadas({
+export async function obtenerDireccionDesdeCoordenadas(punto) {
+  // Identificar el lugar requiere internet: sin señal se avisa de
+  // inmediato para elegir municipio y localidad de la lista.
+  const red = await NetInfo.fetch().catch(() => null);
+  if (red && (red.isConnected === false || red.isInternetReachable === false)) {
+    throw new Error(SIN_RED_DIRECCION);
+  }
+
+  let reloj;
+  try {
+    return await Promise.race([
+      direccionDesdeCoordenadas(punto),
+      new Promise((_, rechazar) => {
+        reloj = setTimeout(() => rechazar(new Error(SIN_RED_DIRECCION)), 15000);
+      }),
+    ]);
+  } finally {
+    clearTimeout(reloj);
+  }
+}
+
+export const SIN_RED_DIRECCION =
+  "Sin conexión no se puede identificar el lugar automáticamente.";
+
+async function direccionDesdeCoordenadas({
   latitude,
   longitude,
 }) {

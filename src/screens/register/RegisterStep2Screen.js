@@ -37,6 +37,7 @@ import {
   estaEnYucatan,
   normalizarLugar,
   obtenerDireccionDesdeCoordenadas,
+  SIN_RED_DIRECCION,
   obtenerUbicacionActual,
 } from "../../utils/location";
 
@@ -455,7 +456,9 @@ export default function RegisterStep2Screen({
       } catch (err) {
         if (operation === operationRef.current) {
           setDetectionMessage(
-            "No fue posible identificar automáticamente la localidad. Selecciónala manualmente."
+            err?.message === SIN_RED_DIRECCION
+              ? "Punto guardado. Sin conexión no se puede identificar el lugar: elige el municipio y la localidad de la lista."
+              : "No fue posible identificar automáticamente la localidad. Selecciónala manualmente."
           );
         }
       } finally {
@@ -534,7 +537,7 @@ export default function RegisterStep2Screen({
         );
       } else {
         setDetectionMessage(
-          "No encontramos el centro del municipio en el mapa. Puedes continuar seleccionando la localidad."
+          "No se pudo ubicar el municipio en el mapa (sin conexión o sin datos del lugar). Puedes continuar seleccionando la localidad."
         );
       }
     } finally {
@@ -610,7 +613,7 @@ export default function RegisterStep2Screen({
         );
       } else {
         setDetectionMessage(
-          `Seleccionaste ${item.nombre}, pero no se encontró su posición aproximada. Toca el mapa para señalar tu meliponario.`
+          `Seleccionaste ${item.nombre}. No se pudo ubicar en el mapa (sin conexión o sin datos del lugar): toca el mapa o usa «Usar mi ubicación» para señalar tu meliponario.`
         );
       }
     } finally {

@@ -166,7 +166,8 @@ export default function RegisterStep1Screen({ navigation }) {
   const suggestedName =
     `Meliponario de ${responsableNombre}`;
 
-  const pickImage = async () => {
+  // origen: "camara" (tomar la foto en el momento) o "galeria".
+  const pickImage = async (origen = "galeria") => {
     if (imagenes.length >= MAX_IMAGES) {
       aviso(
         "Límite alcanzado",
@@ -176,24 +177,31 @@ export default function RegisterStep1Screen({ navigation }) {
     }
 
     try {
-      const permiso =
-        await ImagePicker.requestMediaLibraryPermissionsAsync();
+      const camara = origen === "camara";
+      const permiso = camara
+        ? await ImagePicker.requestCameraPermissionsAsync()
+        : await ImagePicker.requestMediaLibraryPermissionsAsync();
 
       if (!permiso.granted) {
         aviso(
           "Permiso requerido",
-          "Se requiere acceso a tus fotografías."
+          camara
+            ? "Se requiere acceso a la cámara para tomar la foto."
+            : "Se requiere acceso a tus fotografías."
         );
         return;
       }
 
-      const resultado =
-        await ImagePicker.launchImageLibraryAsync({
-          mediaTypes: ["images"],
-          allowsEditing: true,
-          quality: 0.8,
-          aspect: [4, 3],
-        });
+      const opciones = {
+        mediaTypes: ["images"],
+        allowsEditing: true,
+        quality: 0.8,
+        aspect: [4, 3],
+      };
+
+      const resultado = camara
+        ? await ImagePicker.launchCameraAsync(opciones)
+        : await ImagePicker.launchImageLibraryAsync(opciones);
 
       if (resultado.canceled) return;
 
@@ -571,18 +579,8 @@ export default function RegisterStep1Screen({ navigation }) {
           })}
 
           {imagenes.length < MAX_IMAGES && (
-            <TouchableOpacity
-              style={styles.uploadRow}
-              onPress={pickImage}
-              accessibilityRole="button"
-            >
-              <Ionicons
-                name="add-circle-outline"
-                size={26}
-                color={COLORS.primaryDark}
-              />
-
-              <View>
+            <View style={styles.uploadRow}>
+              <View style={{ flex: 1 }}>
                 <Text style={styles.uploadTitle}>
                   Agregar foto
                 </Text>
@@ -592,8 +590,31 @@ export default function RegisterStep1Screen({ navigation }) {
                     ? "Obligatoria"
                     : `Opcional · puedes agregar ${MAX_IMAGES - imagenes.length} más`}
                 </Text>
+
+                <View style={{ flexDirection: "row", gap: 8, marginTop: 10 }}>
+                  {Platform.OS !== "web" && (
+                    <TouchableOpacity
+                      style={fotoBoton}
+                      onPress={() => pickImage("camara")}
+                      accessibilityRole="button"
+                      accessibilityLabel="Tomar foto con la cámara"
+                    >
+                      <Ionicons name="camera-outline" size={18} color={COLORS.primaryDark} />
+                      <Text style={fotoBotonTexto}>Tomar foto</Text>
+                    </TouchableOpacity>
+                  )}
+                  <TouchableOpacity
+                    style={fotoBoton}
+                    onPress={() => pickImage("galeria")}
+                    accessibilityRole="button"
+                    accessibilityLabel="Elegir foto de la galería"
+                  >
+                    <Ionicons name="images-outline" size={18} color={COLORS.primaryDark} />
+                    <Text style={fotoBotonTexto}>Galería</Text>
+                  </TouchableOpacity>
+                </View>
               </View>
-            </TouchableOpacity>
+            </View>
           )}
         </View>
 
@@ -605,3 +626,18 @@ export default function RegisterStep1Screen({ navigation }) {
     </RegisterLayout>
   );
 }
+
+// Botones de origen de la foto (cámara o galería).
+const fotoBoton = {
+  flex: 1,
+  flexDirection: "row",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: 6,
+  height: 42,
+  borderRadius: 21,
+  borderWidth: 1.5,
+  borderColor: "#075A3D",
+  backgroundColor: "white",
+};
+const fotoBotonTexto = { color: "#075A3D", fontWeight: "800", fontSize: 14 };

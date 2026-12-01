@@ -1,3 +1,4 @@
+import { limpiarCopiasSinConexion } from "../lib/redSinConexion";
 import React, {
   createContext,
   useContext,
@@ -223,6 +224,8 @@ export function AuthProvider({
     async () => {
       await quitarPushRequest();
       await logoutRequest();
+      // Las copias sin conexión son de esta cuenta: se borran al salir.
+      await limpiarCopiasSinConexion();
 
       setSession(null);
       setUser(null);

@@ -12,6 +12,8 @@ import {
   createClient,
 } from "@supabase/supabase-js";
 
+import { fetchSinConexion } from "./redSinConexion";
+
 const supabaseUrl =
   process.env.EXPO_PUBLIC_SUPABASE_URL;
 
@@ -60,6 +62,11 @@ export const supabase =
     supabaseUrl,
     supabasePublishableKey,
     {
+      // Copias locales de las consultas y mensajes claros sin señal.
+      global: {
+        fetch: fetchSinConexion,
+      },
+
       auth: {
         storage:
           AsyncStorage,

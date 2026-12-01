@@ -1,5 +1,6 @@
 import { Platform } from "react-native";
 import * as Location from "expo-location";
+import NetInfo from "@react-native-community/netinfo";
 
 import {
   estaEnYucatan,
@@ -61,6 +62,12 @@ export async function geocodificarLugar({
     return cache.get(direccion);
   }
 
+  // Ubicar un lugar por su nombre requiere internet.
+  const red = await NetInfo.fetch().catch(() => null);
+  if (red && (red.isConnected === false || red.isInternetReachable === false)) {
+    return null;
+  }
+
   /* ===============================================
      ANDROID / IOS
   =============================================== */
@@ -74,8 +81,11 @@ export async function geocodificarLugar({
         return null;
       }
 
-      const results =
-        await Location.geocodeAsync(direccion);
+      // El geocodificador de Android puede no responder con mala señal.
+      const results = await Promise.race([
+        Location.geocodeAsync(direccion),
+        new Promise((resolve) => setTimeout(() => resolve([]), 12000)),
+      ]);
 
       const result = results?.[0];
 

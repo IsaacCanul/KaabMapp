@@ -801,7 +801,7 @@ export default function ProfileScreen({
                 color="white"
               />
               <Text style={styles.heroChipText}>
-                {isFieldWorker ? "Trabajador de campo" : "Productor"}
+                {isCoordinator ? "Coordinador de campo" : isFieldWorker ? "Trabajador de campo" : "Productor"}
               </Text>
             </View>
 

@@ -1,6 +1,8 @@
 import * as Crypto from "expo-crypto";
 
 import { supabase } from "../lib/supabase";
+import { MENSAJE_SIN_CONEXION } from "../lib/redSinConexion";
+import { guardarProductoMeliponarioRequest } from "./meliponarioClienteApi";
 
 import {
   construirFormularioBackend,
@@ -476,6 +478,15 @@ export async function syncRegistrationJob(
       serverId
     );
 
+    // Productos elegidos sin conexión (si alguno falla, el cliente lo
+    // puede agregar después desde «Mis productos»).
+    for (const [productoId, estado] of Object.entries(job.draft?.productos ?? {})) {
+      if (!estado) continue;
+      await guardarProductoMeliponarioRequest(serverId, productoId, estado).catch((e) =>
+        console.warn("PRODUCTO PENDIENTE:", e?.message)
+      );
+    }
+
     await removeJob(job.id);
 
     return {
@@ -491,6 +502,19 @@ export async function syncRegistrationJob(
         "22023",
         "42501",
       ].includes(error?.code);
+
+      // Sin señal la petición nunca llegó al servidor: no hay duda
+      // de creación y el registro vuelve a quedar pendiente.
+      const sinRed = String(error?.message ?? "").includes(MENSAJE_SIN_CONEXION);
+
+      if (sinRed) {
+        await updateJob(jobId, {
+          status: job.status === "photos_pending" ? "photos_pending" : "pending",
+          stage: job.serverMeliponarioId ? job.stage : "not_started",
+          lastError: MENSAJE_SIN_CONEXION,
+        });
+        return { synced: false, offline: true, message: MENSAJE_SIN_CONEXION };
+      }
 
       const ambiguousCreate =
         !job.serverMeliponarioId &&
