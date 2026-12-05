@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { WebView } from "react-native-webview";
 
@@ -7,6 +7,8 @@ import { BEE_PIN_PATHS } from "./kaabMarkerStyle";
 // Leaflet va incluido en la app: el mapa funciona sin conexión
 // (sin capas de fondo, pero con pines, toques y arrastre).
 import { LEAFLET_CSS, LEAFLET_JS } from "./leafletInline";
+// Mapa de Yucatán incluido en la app (solo el registro lo usa).
+import { PMTILES_JS, PROTOMAPS_JS } from "./protomapsInline";
 
 /*
  * Mapa con Leaflet dentro de un WebView y cartografía de MapTiler
@@ -22,6 +24,9 @@ import { LEAFLET_CSS, LEAFLET_JS } from "./leafletInline";
  *   interactive: false → mapa fijo (sin arrastre ni zoom)
  *   onMarkerPress(id), onMapPress({ latitude, longitude }),
  *   onMarkerDrag({ id, latitude, longitude })
+ *   fondoLocal: true → en lugar de MapTiler dibuja el mapa de Yucatán
+ *               guardado en la app (funciona sin conexión).
+ *   fondoLocalUri: ruta file:// del archivo .pmtiles (cuando ya está listo).
  */
 
 
@@ -31,6 +36,7 @@ function html(inicial) {
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <style>${LEAFLET_CSS}</style>
 <script>${LEAFLET_JS}</script>
+${inicial.fondoLocal ? `<script>${PMTILES_JS}</script><script>${PROTOMAPS_JS}</script>` : ""}
 <style>
   html, body, #mapa { margin: 0; padding: 0; height: 100%; width: 100%; background: #EFECE4; }
   .leaflet-container { font-family: sans-serif; }
@@ -54,10 +60,55 @@ function html(inicial) {
     tap: inicial.interactive,
   }).setView([inicial.center.latitude, inicial.center.longitude], inicial.center.zoom);
   mapa.attributionControl.setPrefix(false);
-  L.tileLayer(${JSON.stringify(TILE_URL_HD)}, {
+  const capaMapTiler = () => L.tileLayer(${JSON.stringify(TILE_URL_HD)}, {
     maxZoom: ${MAX_ZOOM},
     attribution: ${JSON.stringify(ATRIBUCION_HTML)},
   }).addTo(mapa);
+
+  if (!inicial.fondoLocal) capaMapTiler();
+
+  /*
+   * Mapa de Yucatán guardado en la app (PMTiles, datos de OpenStreetMap).
+   * Se lee el archivo completo una vez y se sirven sus partes desde memoria.
+   * Si algo falla, se usa MapTiler como antes.
+   */
+  let fondoCargado = false;
+  window.cargarFondoLocal = (uri) => {
+    if (fondoCargado || !uri) return;
+    fondoCargado = true;
+    const xhr = new XMLHttpRequest();
+    xhr.open("GET", uri);
+    xhr.responseType = "blob";
+    xhr.onload = () => {
+      try {
+        const archivo = xhr.response;
+        if (!archivo || !archivo.size) throw new Error("archivo vacío");
+        const fuente = {
+          getKey: () => "yucatan",
+          getBytes: async (inicio, largo) => ({
+            data: await archivo.slice(inicio, inicio + largo).arrayBuffer(),
+          }),
+        };
+        protomapsL.leafletLayer({
+          url: new pmtiles.PMTiles(fuente),
+          flavor: "light",
+          lang: "es",
+          maxDataZoom: 14,
+          maxZoom: ${MAX_ZOOM},
+          attribution: '<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap</a> · <a href="https://protomaps.com">Protomaps</a>',
+        }).addTo(mapa);
+        enviar({ tipo: "fondo", ok: true });
+      } catch (e) {
+        capaMapTiler();
+        enviar({ tipo: "fondo", ok: false, error: String(e && e.message || e) });
+      }
+    };
+    xhr.onerror = () => {
+      capaMapTiler();
+      enviar({ tipo: "fondo", ok: false, error: "no se pudo leer el archivo" });
+    };
+    xhr.send();
+  };
 
   const pin = (color) => '<svg width="38" height="48" viewBox="0 0 48 60"><path d="${p.pin}" fill="' + color + '" stroke="#fff" stroke-width="2.7" stroke-linejoin="round"/>' +
     ['${p.leftWing}','${p.rightWing}','${p.body}','${p.antennae}','${p.stripes}']
@@ -100,6 +151,8 @@ export default function LeafletWebMap({
   fitTo,
   markers = [],
   interactive = true,
+  fondoLocal = false,
+  fondoLocalUri = null,
   onMarkerPress,
   onMapPress,
   onMarkerDrag,
@@ -115,11 +168,13 @@ export default function LeafletWebMap({
         markers,
         fitTo: fitTo ?? null,
         interactive,
+        fondoLocal,
       }),
-      baseUrl: "https://kaabmap.local/",
+      // Con el mapa local la página necesita leer un archivo del teléfono.
+      baseUrl: fondoLocal ? "file:///android_asset/" : "https://kaabmap.local/",
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [interactive]
+    [interactive, fondoLocal]
   );
 
   const inyectar = (codigo) => ref.current?.injectJavaScript(`${codigo};true;`);
@@ -139,6 +194,15 @@ export default function LeafletWebMap({
     if (listo.current && fitJson) inyectar(`window.ajustar(${fitJson})`);
   }, [fitJson]);
 
+  // El archivo del mapa local puede quedar listo antes o después que la página.
+  const [paginaLista, setPaginaLista] = useState(false);
+  useEffect(() => {
+    if (fondoLocal && paginaLista && fondoLocalUri) {
+      inyectar(`window.cargarFondoLocal(${JSON.stringify(fondoLocalUri)})`);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fondoLocal, paginaLista, fondoLocalUri]);
+
   const alMensaje = (e) => {
     let m;
     try {
@@ -148,11 +212,13 @@ export default function LeafletWebMap({
     }
     if (m.tipo === "listo") {
       listo.current = true;
+      setPaginaLista(true);
       // Por si cambiaron los datos mientras cargaba.
       inyectar(`window.ponerMarcadores(${JSON.stringify(markers)})`);
       if (fitTo) inyectar(`window.ajustar(${JSON.stringify(fitTo)})`);
     } else if (m.tipo === "marcador") onMarkerPress?.(m.id);
     else if (m.tipo === "mapa") onMapPress?.({ latitude: m.latitude, longitude: m.longitude });
+    else if (m.tipo === "fondo" && !m.ok) console.warn("MAPA LOCAL:", m.error);
     else if (m.tipo === "arrastre") onMarkerDrag?.({ id: m.id, latitude: m.latitude, longitude: m.longitude });
   };
 
@@ -165,6 +231,13 @@ export default function LeafletWebMap({
         onMessage={alMensaje}
         javaScriptEnabled
         domStorageEnabled
+        // Mosaicos ya vistos: se toman de la caché aunque haya pasado
+        // tiempo, así esas zonas se ven sin conexión.
+        cacheEnabled
+        cacheMode="LOAD_CACHE_ELSE_NETWORK"
+        // Solo el mapa local lee un archivo del teléfono.
+        allowFileAccess={fondoLocal}
+        allowFileAccessFromFileURLs={fondoLocal}
         scrollEnabled={false}
         overScrollMode="never"
         setBuiltInZoomControls={false}

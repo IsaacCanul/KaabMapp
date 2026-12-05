@@ -1,4 +1,5 @@
 import { supabase } from "../lib/supabase";
+import { urlEspecie } from "./especiesMultimedia";
 
 // Esta RPC debe ser provista por el equipo del backend.
 // No se consulta auth.getUser(): funciona con la clave publishable
@@ -77,6 +78,9 @@ export async function listarEspeciesPublicasRequest(meliponarioId) {
     nombre_cientifico: e.nombre_cientifico,
     cantidad_cajas: e.cantidad_cajas,
     cantidad_jobones: e.cantidad_jobones,
+    // Imagen y zumbido de la especie (bucket público kaabmap-especies).
+    imagen: urlEspecie(e.imagen_storage),
+    audio: urlEspecie(e.audio_storage),
   }));
 }
 

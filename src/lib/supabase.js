@@ -101,3 +101,29 @@ if (
     }
   );
 }
+
+/*
+ * Sesión con respaldo para usar la app sin conexión.
+ *
+ * Si el token ya venció y no hay señal para renovarlo, Supabase
+ * responde "sin sesión" aunque la sesión siga guardada en el teléfono
+ * (se renueva sola al volver la señal). En ese caso se usa la copia
+ * guardada para saber quién es el usuario: mostrar sus registros
+ * guardados, sus datos en caché y llenar registros sin conexión.
+ * Mismo formato que supabase.auth.getSession().
+ */
+export async function getSesionConRespaldo() {
+  const resultado = await supabase.auth.getSession();
+  if (resultado?.data?.session) return resultado;
+
+  try {
+    const texto = await AsyncStorage.getItem(supabase.auth.storageKey);
+    const guardada = texto ? JSON.parse(texto) : null;
+    if (guardada?.user?.id && guardada?.refresh_token) {
+      return { data: { session: guardada }, error: null };
+    }
+  } catch {
+    // Sin copia utilizable.
+  }
+  return resultado;
+}

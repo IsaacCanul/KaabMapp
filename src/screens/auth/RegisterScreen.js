@@ -4,11 +4,20 @@ import React, {
 } from "react";
 
 import {
+  ActivityIndicator,
+  Image,
+  Platform,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from "react-native";
+
+import * as ImagePicker
+  from "expo-image-picker";
+
+import * as ImageManipulator
+  from "expo-image-manipulator";
 
 import {
   Ionicons,
@@ -26,6 +35,11 @@ import PrimaryButton
 import {
   registerRequest,
 } from "../../services/authApi";
+
+import {
+  enviarFotoDeRegistro,
+  generarTokenFotoRegistro,
+} from "../../services/fotoPerfilRegistro";
 
 import {
   AVISO_PRIVACIDAD_VERSION,
@@ -80,6 +94,55 @@ export default function RegisterScreen({
     loading,
     setLoading,
   ] = useState(false);
+
+  // Foto de perfil opcional: { uri, base64?, mimeType }.
+  const [foto, setFoto] = useState(null);
+  const [preparandoFoto, setPreparandoFoto] = useState(false);
+
+  const elegirFoto = async () => {
+    if (preparandoFoto || loading) return;
+    try {
+      setPreparandoFoto(true);
+      setError("");
+
+      if (Platform.OS !== "web") {
+        const permiso = await ImagePicker.requestMediaLibraryPermissionsAsync();
+        if (!permiso.granted) {
+          setError("Necesitamos permiso para acceder a tus fotografías.");
+          return;
+        }
+      }
+
+      const resultado = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ["images"],
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.75,
+      });
+      if (resultado.canceled || !resultado.assets?.length) return;
+
+      // Igual que en Mi perfil: 512 × 512 en JPEG.
+      const procesada = await ImageManipulator.manipulateAsync(
+        resultado.assets[0].uri,
+        [{ resize: { width: 512, height: 512 } }],
+        {
+          compress: 0.7,
+          format: ImageManipulator.SaveFormat.JPEG,
+          base64: Platform.OS === "web",
+        }
+      );
+
+      setFoto({
+        uri: procesada.uri,
+        base64: procesada.base64 ?? null,
+        mimeType: "image/jpeg",
+      });
+    } catch (e) {
+      setError(e?.message ?? "No se pudo preparar la fotografía.");
+    } finally {
+      setPreparandoFoto(false);
+    }
+  };
 
 
   const setField = (
@@ -228,6 +291,11 @@ export default function RegisterScreen({
           "Creando cuenta..."
         );
 
+        // Permiso temporal para subir la foto sin sesión iniciada.
+        const fotoToken = foto
+          ? await generarTokenFotoRegistro()
+          : null;
+
         const result =
           await registerRequest({
             nombre,
@@ -241,7 +309,21 @@ export default function RegisterScreen({
 
             avisoPrivacidadVersion:
               AVISO_PRIVACIDAD_VERSION,
+
+            fotoRegistroToken:
+              fotoToken,
           });
+
+        // La foto nunca bloquea el registro: si no se puede subir ahora,
+        // se sube sola en el primer inicio de sesión en este teléfono.
+        if (foto) {
+          await enviarFotoDeRegistro({
+            userId: result.user?.id,
+            email,
+            token: fotoToken,
+            foto,
+          });
+        }
 
         console.log(
           "USUARIO CREADO:",
@@ -349,6 +431,44 @@ export default function RegisterScreen({
       subtitle="Únete a KaabMap para registrar tus meliponarios y compartirlos en el mapa."
       onBack={() => navigation.goBack()}
     >
+      {/* FOTO DE PERFIL (OPCIONAL) */}
+      <View style={styles.fotoBloque}>
+        <TouchableOpacity
+          style={styles.fotoCirculo}
+          onPress={elegirFoto}
+          disabled={preparandoFoto || loading}
+          accessibilityRole="button"
+          accessibilityLabel={foto ? "Cambiar foto de perfil" : "Agregar foto de perfil"}
+          activeOpacity={0.85}
+        >
+          {preparandoFoto ? (
+            <ActivityIndicator color={COLORS.primary} />
+          ) : foto ? (
+            <Image source={{ uri: foto.uri }} style={styles.fotoImagen} />
+          ) : (
+            <Ionicons name="camera-outline" size={30} color={COLORS.primary} />
+          )}
+        </TouchableOpacity>
+
+        <View style={styles.fotoTextos}>
+          <Text style={styles.fotoTitulo}>
+            {foto ? "Foto de perfil lista" : "Foto de perfil"}
+          </Text>
+          <Text style={styles.fotoAyuda}>
+            Opcional. Puedes agregarla o cambiarla después en Mi perfil.
+          </Text>
+          {foto ? (
+            <TouchableOpacity
+              onPress={() => setFoto(null)}
+              disabled={loading}
+              accessibilityRole="button"
+            >
+              <Text style={styles.fotoQuitar}>Quitar foto</Text>
+            </TouchableOpacity>
+          ) : null}
+        </View>
+      </View>
+
       {/* DATOS PERSONALES */}
       <Text style={styles.group}>Tus datos</Text>
 
@@ -513,6 +633,48 @@ export default function RegisterScreen({
 
 
 const styles = StyleSheet.create({
+  fotoBloque: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 14,
+    marginBottom: 18,
+  },
+  fotoCirculo: {
+    width: 84,
+    height: 84,
+    borderRadius: 42,
+    backgroundColor: COLORS.primarySoft,
+    borderWidth: 2,
+    borderColor: "#BFD8C4",
+    borderStyle: "dashed",
+    alignItems: "center",
+    justifyContent: "center",
+    overflow: "hidden",
+  },
+  fotoImagen: {
+    width: "100%",
+    height: "100%",
+  },
+  fotoTextos: {
+    flex: 1,
+    gap: 3,
+  },
+  fotoTitulo: {
+    color: COLORS.primaryDark,
+    fontSize: 15,
+    fontWeight: "900",
+  },
+  fotoAyuda: {
+    color: COLORS.gray,
+    fontSize: 12,
+    lineHeight: 17,
+  },
+  fotoQuitar: {
+    color: COLORS.error,
+    fontSize: 13,
+    fontWeight: "800",
+    marginTop: 4,
+  },
   group: {
     color: COLORS.primaryDark,
     fontSize: 13,

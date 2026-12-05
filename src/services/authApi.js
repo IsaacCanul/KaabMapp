@@ -33,6 +33,7 @@ export async function registerRequest({
   password,
   terminosVersion,
   avisoPrivacidadVersion,
+  fotoRegistroToken,
 }) {
   const finalNombre =
     String(
@@ -117,6 +118,12 @@ export async function registerRequest({
             avisoPrivacidadVersion ??
             terminosVersion ??
             null,
+
+          // Permiso temporal para subir la foto de perfil elegida en el
+          // registro (Edge Function registro-foto-perfil). Solo si hay foto.
+          ...(fotoRegistroToken
+            ? { kaabmap_registro_foto_token: fotoRegistroToken }
+            : {}),
         },
       },
     });

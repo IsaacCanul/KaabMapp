@@ -33,6 +33,13 @@ import {
 } from "../../services/especiesApi";
 
 import {
+  urlEspecie,
+} from "../../services/especiesMultimedia";
+
+import AudioEspecie
+  from "../../components/AudioEspecie";
+
+import {
   useMeliponarioDraft,
 } from "../../context/MeliponarioDraftContext";
 
@@ -83,7 +90,12 @@ function normalizeSpecies(row) {
       row.procedencia ??
       "",
 
+    // Imagen y zumbido subidos por el administrador (bucket público).
+    audio:
+      urlEspecie(row.audio_storage),
+
     imagen:
+      urlEspecie(row.imagen_storage) ??
       row.imagen_url ??
       row.foto_url ??
       row.imagen ??
@@ -921,6 +933,12 @@ export default function RegisterStep3Screen({
                                 }
                               />
                             </TouchableOpacity>
+
+                            <AudioEspecie
+                              compacto
+                              uri={species.audio}
+                              nombre={species.nombre}
+                            />
                           </View>
 
 
@@ -1198,6 +1216,12 @@ export default function RegisterStep3Screen({
                           }
                         />
                       </TouchableOpacity>
+
+                            <AudioEspecie
+                              compacto
+                              uri={species.audio}
+                              nombre={species.nombre}
+                            />
                     </View>
 
 

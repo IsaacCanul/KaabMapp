@@ -15,6 +15,9 @@ export const MENSAJE_SIN_CONEXION =
   "Sin conexión a internet. Revisa tu señal e inténtalo de nuevo.";
 
 const PREFIJO = "kaabmap:cache:v1:";
+// Última cuenta que consultó con señal. Sin señal y con el token vencido
+// las peticiones salen sin identidad; así se encuentran sus copias.
+const CLAVE_ULTIMA_CUENTA = `${PREFIJO}ultima-cuenta`;
 const MAX_BYTES = 400 * 1024;
 
 // RPC que solo consultan datos (se pueden guardar y reutilizar).
@@ -83,11 +86,16 @@ export async function fetchSinConexion(entrada, opciones = {}) {
   const sinCopia = leerEncabezado(opciones.headers, "x-kaabmap-sin-copia");
   if (sinCopia) opciones = { ...opciones, headers: sinEncabezado(opciones.headers, "x-kaabmap-sin-copia") };
   const lectura = !sinCopia && esLectura(url, metodo);
-  const clave = lectura ? `${PREFIJO}${cuentaDe(opciones.headers)}:${metodo}:${url}:${textoCuerpo(opciones.body)}` : null;
+  const cuenta = cuentaDe(opciones.headers);
+  const resto = `${metodo}:${url}:${textoCuerpo(opciones.body)}`;
+  const clave = lectura ? `${PREFIJO}${cuenta}:${resto}` : null;
 
   try {
     const r = await fetch(entrada, opciones);
     // Guardar copia de las lecturas correctas.
+    if (clave && r.ok && cuenta !== "anon") {
+      AsyncStorage.setItem(CLAVE_ULTIMA_CUENTA, cuenta).catch(() => {});
+    }
     if (clave && r.ok) {
       r.clone()
         .text()
@@ -110,7 +118,11 @@ export async function fetchSinConexion(entrada, opciones = {}) {
 
     if (clave) {
       try {
-        const guardado = await AsyncStorage.getItem(clave);
+        let guardado = await AsyncStorage.getItem(clave);
+        if (!guardado && cuenta === "anon") {
+          const ultima = await AsyncStorage.getItem(CLAVE_ULTIMA_CUENTA);
+          if (ultima) guardado = await AsyncStorage.getItem(`${PREFIJO}${ultima}:${resto}`);
+        }
         if (guardado) {
           const { t, s, h } = JSON.parse(guardado);
           return respuesta(t, s, { ...(h ?? {}), "x-kaabmap-sin-conexion": "1" });

@@ -14,7 +14,9 @@ import {
  * cuenta, por eso no se borra al cerrar sesión.
  */
 
-const CLAVE = "kaabmap:catalogo:v1:";
+// v2: incluye las claves INEGI (para ubicar en el mapa sin conexión).
+const CLAVE = "kaabmap:catalogo:v2:";
+const CLAVE_ANTERIOR = "kaabmap:catalogo:v1:";
 const CLAVE_MUNICIPIOS = `${CLAVE}municipios`;
 const CLAVE_FECHA = `${CLAVE}fecha`;
 const claveLocalidades = (municipioId) => `${CLAVE}loc:${municipioId}`;
@@ -75,11 +77,12 @@ async function leerJson(clave) {
   }
 }
 
-// Localidades guardadas en forma compacta: [id, nombre].
+// Localidades guardadas en forma compacta: [id, nombre, clave_localidad].
 const expandir = (municipioId, filas) =>
-  (filas ?? []).map(([id, nombre]) => ({
+  (filas ?? []).map(([id, nombre, clave]) => ({
     id,
     nombre,
+    clave_localidad: clave ?? null,
     municipio_id: municipioId,
     activo: true,
   }));
@@ -88,7 +91,7 @@ async function guardarLocalidades(municipioId, localidades) {
   try {
     await AsyncStorage.setItem(
       claveLocalidades(municipioId),
-      JSON.stringify(localidades.map((l) => [l.id, l.nombre]))
+      JSON.stringify(localidades.map((l) => [l.id, l.nombre, l.clave_localidad ?? null]))
     );
   } catch {
     // Sin espacio: se seguirá consultando en línea.
@@ -119,7 +122,7 @@ export function getMunicipiosRequest() {
           supabase
             .from("municipios")
             .select(
-              "id,nombre,activo"
+              "id,nombre,clave_municipio,activo"
             )
             .eq(
               "activo",
@@ -156,7 +159,7 @@ export function getLocalidadesByMunicipioRequest(
           supabase
             .from("localidades")
             .select(
-              "id,nombre,municipio_id,activo"
+              "id,nombre,clave_localidad,municipio_id,activo"
             )
             .eq(
               "municipio_id",
@@ -247,7 +250,7 @@ export function precargarCatalogoUbicaciones({ forzar = false } = {}) {
       () =>
         supabase
           .from("localidades")
-          .select("id,nombre,municipio_id")
+          .select("id,nombre,clave_localidad,municipio_id")
           .eq("activo", true)
           .order("municipio_id")
           .order("nombre")
@@ -260,13 +263,17 @@ export function precargarCatalogoUbicaciones({ forzar = false } = {}) {
     const porMunicipio = new Map(municipios.map((m) => [m.id, []]));
     for (const l of todas) {
       if (!porMunicipio.has(l.municipio_id)) porMunicipio.set(l.municipio_id, []);
-      porMunicipio.get(l.municipio_id).push([l.id, l.nombre]);
+      porMunicipio.get(l.municipio_id).push([l.id, l.nombre, l.clave_localidad ?? null]);
     }
 
     await AsyncStorage.multiSet([
       ...[...porMunicipio].map(([id, filas]) => [claveLocalidades(id), JSON.stringify(filas)]),
       [CLAVE_FECHA, String(Date.now())],
     ]);
+
+    // Quita la versión anterior del catálogo (sin claves).
+    const viejas = (await AsyncStorage.getAllKeys()).filter((k) => k.startsWith(CLAVE_ANTERIOR));
+    if (viejas.length) await AsyncStorage.multiRemove(viejas);
     return true;
   })().finally(() => {
     descargando = null;

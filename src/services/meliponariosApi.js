@@ -1,4 +1,5 @@
 import {
+  getSesionConRespaldo,
   supabase,
 } from "../lib/supabase";
 
@@ -6,6 +7,10 @@ import {
   getLocalidadesByIdsRequest,
   getMunicipiosRequest,
 } from "./ubicacionesApi";
+
+import {
+  urlEspecie,
+} from "./especiesMultimedia";
 
 
 /* =====================================================
@@ -271,7 +276,7 @@ export async function getMisMeliponariosRequest() {
 
 export async function getMeliponariosRequest() {
   const { data, error } =
-    await supabase.auth.getSession();
+    await getSesionConRespaldo();
 
   if (error) {
     throw error;
@@ -427,7 +432,7 @@ export async function getMeliponarioByIdRequest(
     } = await supabase
       .from("especies")
       .select(
-        "id,nombre_comun,nombre_cientifico"
+        "id,nombre_comun,nombre_cientifico,imagen_storage,audio_storage"
       )
       .in(
         "id",
@@ -474,6 +479,13 @@ export async function getMeliponarioByIdRequest(
         nombreCientifico:
           info?.nombre_cientifico ??
           "",
+
+        // Imagen y zumbido (bucket público kaabmap-especies).
+        imagen:
+          urlEspecie(info?.imagen_storage),
+
+        audio:
+          urlEspecie(info?.audio_storage),
 
         cajasTecnificadas:
           Number(

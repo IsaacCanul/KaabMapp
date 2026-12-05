@@ -6,7 +6,7 @@ import * as FSLegacy from "expo-file-system/legacy";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as IntentLauncher from "expo-intent-launcher";
 
-import { supabase } from "../lib/supabase";
+import { getSesionConRespaldo, supabase } from "../lib/supabase";
 import { getMisMeliponariosRequest } from "./meliponariosApi";
 import { DISPONIBILIDAD_PRODUCTO, listarProductosMeliponarioRequest } from "./meliponariosPublicosApi";
 import { infoEstadoOperativo } from "./meliponarioClienteApi";
@@ -83,7 +83,7 @@ const ahora = () =>
   new Date().toLocaleString("es-MX", { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
 async function usuarioActual() {
-  const { data } = await supabase.auth.getSession();
+  const { data } = await getSesionConRespaldo();
   const user = data?.session?.user;
   if (!user) throw new Error("Inicia sesión para generar reportes.");
   const { data: perfil } = await supabase.from("perfiles").select("nombre, apellidos").eq("id", user.id).maybeSingle();

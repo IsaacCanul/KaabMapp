@@ -1,4 +1,24 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { limpiarCopiasSinConexion } from "../lib/redSinConexion";
+import { subirFotoRegistroPendiente } from "../services/fotoPerfilRegistro";
+
+// Copia del perfil para abrir la app sin señal. Usa el prefijo de las
+// copias sin conexión: se borra al cerrar sesión.
+const clavePerfil = (id) => `kaabmap:cache:v1:perfil:${id}`;
+
+function guardarPerfilLocal(id, perfil) {
+  if (!id || !perfil) return;
+  AsyncStorage.setItem(clavePerfil(id), JSON.stringify(perfil)).catch(() => {});
+}
+
+async function leerPerfilLocal(id) {
+  try {
+    const t = await AsyncStorage.getItem(clavePerfil(id));
+    return t ? JSON.parse(t) : null;
+  } catch {
+    return null;
+  }
+}
 import React, {
   createContext,
   useContext,
@@ -7,6 +27,7 @@ import React, {
 } from "react";
 
 import {
+  getSesionConRespaldo,
   supabase,
 } from "../lib/supabase";
 
@@ -67,8 +88,9 @@ export function AuthProvider({
           data,
           error,
         } =
-          await supabase.auth
-            .getSession();
+          // Con respaldo: sin señal y con el token vencido se usa la
+          // sesión guardada (se renueva sola al volver la conexión).
+          await getSesionConRespaldo();
 
         if (error) {
           throw error;
@@ -101,19 +123,27 @@ export function AuthProvider({
                   .user.id
               );
 
+            guardarPerfilLocal(currentSession.user.id, profile);
+
             if (mounted) {
               setPerfil(
                 profile
               );
             }
           } catch (error) {
-            console.error(
-              "Error restaurando perfil:",
-              error
-            );
+            // Sin señal: se usa el último perfil guardado en el teléfono
+            // (nombre y rol), para mostrar las pestañas que corresponden.
+            const guardado = await leerPerfilLocal(currentSession.user.id);
+
+            if (!guardado) {
+              console.error(
+                "Error restaurando perfil:",
+                error
+              );
+            }
 
             if (mounted) {
-              setPerfil(null);
+              setPerfil(guardado);
             }
           }
         }
@@ -151,6 +181,16 @@ export function AuthProvider({
               return;
             }
 
+            // Sin señal Supabase puede avisar "sin sesión" solo porque
+            // no pudo renovar el token; la sesión sigue guardada. Solo
+            // un cierre de sesión real la quita de la pantalla.
+            if (
+              !newSession &&
+              _event !== "SIGNED_OUT"
+            ) {
+              return;
+            }
+
             setSession(
               newSession
             );
@@ -184,6 +224,9 @@ export function AuthProvider({
   useEffect(() => {
     if (!user?.id) return;
     registrarPushRequest();
+    // Foto elegida al crear la cuenta que no se pudo subir en ese momento.
+    subirFotoRegistroPendiente(user);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id]);
 
 
@@ -212,6 +255,8 @@ export function AuthProvider({
       setPerfil(
         result.perfil
       );
+
+      guardarPerfilLocal(result.user?.id, result.perfil);
 
       return result;
     };
@@ -250,6 +295,8 @@ export function AuthProvider({
       setPerfil(
         profile
       );
+
+      guardarPerfilLocal(user.id, profile);
 
       return profile;
     };

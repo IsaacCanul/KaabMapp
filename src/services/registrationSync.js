@@ -1,6 +1,6 @@
 import * as Crypto from "expo-crypto";
 
-import { supabase } from "../lib/supabase";
+import { getSesionConRespaldo, supabase } from "../lib/supabase";
 import { MENSAJE_SIN_CONEXION } from "../lib/redSinConexion";
 import { guardarProductoMeliponarioRequest } from "./meliponarioClienteApi";
 
@@ -29,6 +29,17 @@ import {
 
 
 const inFlight = new Set();
+
+// Registros del teléfono que el usuario está editando en esta sesión:
+// no se suben solos mientras tanto (se evita subir una versión vieja y
+// duplicarlo al guardar la nueva). Vive en memoria: si se cierra la
+// app, el registro vuelve a subirse normalmente.
+const enEdicion = new Set();
+
+export function liberarEdicionLocal(jobId) {
+  if (jobId) enEdicion.delete(jobId);
+  else enEdicion.clear();
+}
 
 let syncAllPromise = null;
 
@@ -64,7 +75,7 @@ export function getRegistrationErrorMessage(error) {
 
 async function currentSessionUser() {
   const { data, error } =
-    await supabase.auth.getSession();
+    await getSesionConRespaldo();
 
   if (error) throw error;
 
@@ -84,7 +95,7 @@ async function currentSessionUser() {
 
 export async function getPendingRegistrations() {
   const { data } =
-    await supabase.auth.getSession();
+    await getSesionConRespaldo();
 
   const userId = data?.session?.user?.id;
 
@@ -137,6 +148,14 @@ export async function getPendingRegistrationDraft(
       "Este borrador inició su sincronización. Consulta su estado antes de editarlo."
     );
   }
+
+  if (inFlight.has(job.id)) {
+    throw new Error(
+      "Este registro se está subiendo en este momento. Espera a que termine."
+    );
+  }
+
+  enEdicion.add(job.id);
 
   const imagenes =
     await readPendingRegistrationPhotos(
@@ -264,6 +283,7 @@ export async function enqueueMeliponarioRegistration(
     await addJob(job);
 
     if (oldJob) {
+      enEdicion.delete(oldJob.id);
       await removeJob(oldJob.id);
 
       await discardPendingPhotos(
@@ -327,6 +347,7 @@ export async function discardRegistrationJob(
     status: "cancelled",
   });
 
+  enEdicion.delete(jobId);
   await removeJob(jobId);
 
   await discardPendingPhotos(jobId);
@@ -340,7 +361,7 @@ export async function discardRegistrationJob(
 export async function syncRegistrationJob(
   jobId
 ) {
-  if (inFlight.has(jobId)) {
+  if (inFlight.has(jobId) || enEdicion.has(jobId)) {
     return {
       synced: false,
       busy: true,

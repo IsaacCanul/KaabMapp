@@ -27,6 +27,7 @@ import {
   useSafeAreaInsets,
 } from "react-native-safe-area-context";
 import BeeIcon from "../../components/BeeIcons";
+import AudioEspecie from "../../components/AudioEspecie";
 import { useFocusEffect } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 
@@ -111,12 +112,21 @@ function getLocation(item) {
 function SpeciesCard({ item }) {
   return (
     <View style={styles.speciesCard}>
-      <View style={styles.speciesIcon}>
-        <BeeIcon
-          name="abeja"
-          size={32}
-          color={GREEN}
-        />
+      <View style={[styles.speciesIcon, { overflow: "hidden" }]}>
+        {item.imagen ? (
+          <Image
+            source={{ uri: item.imagen }}
+            style={{ width: "100%", height: "100%" }}
+            resizeMode="cover"
+            accessibilityLabel={`Fotografía de ${item.nombre ?? "la especie"}`}
+          />
+        ) : (
+          <BeeIcon
+            name="abeja"
+            size={32}
+            color={GREEN}
+          />
+        )}
       </View>
 
       <View style={styles.speciesMain}>
@@ -138,6 +148,13 @@ function SpeciesCard({ item }) {
               item.nombre_cientifico}
           </Text>
         )}
+
+        {/* Zumbido de la especie, si el administrador lo subió. */}
+        <AudioEspecie
+          uri={item.audio}
+          nombre={item.nombre ?? item.nombre_comun}
+          style={{ marginTop: 6, marginBottom: 4 }}
+        />
 
         <View style={styles.countsRow}>
           <View style={styles.countBox}>
@@ -734,6 +751,7 @@ export default function MeliponarioDetailScreen({
 
           {photos.length > 1 && (
             <View style={styles.dots}>
+              <View style={styles.dotsPill}>
               {photos.map((_, i) => (
                 <TouchableOpacity
                   key={i}
@@ -748,6 +766,7 @@ export default function MeliponarioDetailScreen({
                   />
                 </TouchableOpacity>
               ))}
+              </View>
             </View>
           )}
         </View>

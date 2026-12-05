@@ -31,7 +31,7 @@ import {
 
 import NetInfo from "@react-native-community/netinfo";
 
-import { enqueueMeliponarioRegistration } from "../../services/registrationSync";
+import { discardRegistrationJob, enqueueMeliponarioRegistration } from "../../services/registrationSync";
 
 import { MENSAJE_SIN_CONEXION } from "../../lib/redSinConexion";
 
@@ -314,6 +314,14 @@ export default function RegisterStep5Screen({
           },
         }
       );
+
+      // Si venía de un registro guardado en el teléfono, ya se subió:
+      // se borra la copia local para que no se suba dos veces.
+      if (draft.localJobId) {
+        await discardRegistrationJob(draft.localJobId).catch((e) =>
+          console.warn("DESCARTAR COPIA LOCAL", e?.message)
+        );
+      }
 
       // Productos: el meliponario ya existe. Si alguno falla, el
       // borrador sigue guardado y se avisa (se corrige en «Mis productos»).

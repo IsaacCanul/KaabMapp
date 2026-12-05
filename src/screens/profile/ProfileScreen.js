@@ -46,8 +46,8 @@ import {
 } from "../../services/profileApi";
 
 import {
-  getStoredProfilePhoto,
-  saveProfilePhoto,
+  obtenerFotoPerfil,
+  subirFotoPerfil,
 } from "../../services/profilePhotoStorage";
 
 import {
@@ -266,13 +266,15 @@ export default function ProfileScreen({
         setLoading(true);
         setError("");
 
-        const [
-          serverProfile,
-          storedPhoto,
-        ] = await Promise.all([
-          getMyProfileRequest(),
-          getStoredProfilePhoto(user.id),
-        ]);
+        const serverProfile =
+          await getMyProfileRequest();
+
+        // Foto guardada en el backend (o la copia del teléfono sin conexión).
+        const storedPhoto =
+          await obtenerFotoPerfil(
+            user.id,
+            serverProfile?.fotoPerfilStorage
+          );
 
         const loaded = {
           nombre:
@@ -438,7 +440,7 @@ export default function ProfileScreen({
         );
 
       const persistentPhoto =
-        await saveProfilePhoto(
+        await subirFotoPerfil(
           user.id,
           {
             uri: processed.uri,

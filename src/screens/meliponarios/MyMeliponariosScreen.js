@@ -57,7 +57,10 @@ import {
 import ModernHeader from "../../components/ModernHeader";
 import FilterSelect from "../../components/FilterSelect";
 import {
+  discardRegistrationJob,
+  getPendingRegistrationDraft,
   getPendingRegistrations,
+  liberarEdicionLocal,
   syncPendingRegistrations,
 } from "../../services/registrationSync";
 import {
@@ -387,6 +390,38 @@ export default function MyMeliponariosScreen({
     setRevision((n) => n + 1);
   }, []);
 
+  // Registros guardados en el teléfono: se pueden editar o descartar
+  // mientras no hayan empezado a subirse.
+  const editableEnTelefono = (job) =>
+    !job.serverMeliponarioId &&
+    job.stage === "not_started" &&
+    ["pending", "needs_action"].includes(job.status);
+
+  const editarEnTelefono = async (job) => {
+    try {
+      const borrador = await getPendingRegistrationDraft(job.id);
+      replaceDraft(borrador);
+      navigation.navigate("RegisterStep1");
+    } catch (e) {
+      mostrarAviso("No se puede editar", e?.message ?? "Inténtalo de nuevo.");
+      getPendingRegistrations().then(setEnTelefono).catch(() => {});
+    }
+  };
+
+  const descartarEnTelefono = async (job) => {
+    const ok = await confirmar(
+      "Descartar registro",
+      `Se borrará «${job.draft?.nombre || "Meliponario sin nombre"}» y sus fotos de este teléfono. No se puede deshacer.`
+    );
+    if (!ok) return;
+    try {
+      await discardRegistrationJob(job.id);
+    } catch (e) {
+      mostrarAviso("No se pudo descartar", e?.message ?? "Inténtalo de nuevo.");
+    }
+    getPendingRegistrations().then(setEnTelefono).catch(() => {});
+  };
+
   /* ===================================
      CARGAR REGISTROS Y PORTADAS
   =================================== */
@@ -399,7 +434,9 @@ export default function MyMeliponariosScreen({
 
       let activo = true;
 
-      // Registros guardados en el teléfono sin conexión.
+      // Registros guardados en el teléfono sin conexión. Al volver aquí
+      // ya no se está editando ninguno: pueden subirse otra vez.
+      liberarEdicionLocal();
       getPendingRegistrations()
         .then((l) => activo && setEnTelefono(l))
         .catch(() => {});
@@ -1020,6 +1057,26 @@ export default function MyMeliponariosScreen({
                           ? "Datos subidos · faltan fotos"
                           : "Pendiente de subir"}
                   </Text>
+                  {editableEnTelefono(job) && (
+                    <View style={styles.pendienteAcciones}>
+                      <TouchableOpacity
+                        style={styles.pendienteAccion}
+                        onPress={() => editarEnTelefono(job)}
+                        accessibilityRole="button"
+                      >
+                        <Ionicons name="create-outline" size={16} color="#075A3D" />
+                        <Text style={styles.pendienteAccionTexto}>Editar</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        style={styles.pendienteAccion}
+                        onPress={() => descartarEnTelefono(job)}
+                        accessibilityRole="button"
+                      >
+                        <Ionicons name="trash-outline" size={16} color="#B42318" />
+                        <Text style={[styles.pendienteAccionTexto, { color: "#B42318" }]}>Descartar</Text>
+                      </TouchableOpacity>
+                    </View>
+                  )}
                 </View>
               ))}
               <TouchableOpacity
@@ -1447,6 +1504,19 @@ const styles = StyleSheet.create({
   pendienteFila: { marginTop: 10, paddingTop: 10, borderTopWidth: 1, borderTopColor: "#F1D9A0" },
   pendienteNombre: { color: "#15261F", fontWeight: "800", fontSize: 14 },
   pendienteEstado: { color: "#8A5A00", fontSize: 12, marginTop: 2 },
+  pendienteAcciones: { flexDirection: "row", gap: 8, marginTop: 8 },
+  pendienteAccion: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingVertical: 7,
+    paddingHorizontal: 12,
+    borderRadius: 999,
+    backgroundColor: "white",
+    borderWidth: 1,
+    borderColor: "#F1D9A0",
+  },
+  pendienteAccionTexto: { color: "#075A3D", fontWeight: "800", fontSize: 13 },
   pendientesBoton: {
     marginTop: 12,
     height: 42,

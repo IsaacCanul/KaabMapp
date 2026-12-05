@@ -129,7 +129,8 @@ export const styles = StyleSheet.create({
     position: "absolute",
     left: 14,
     right: 14,
-    bottom: 34,
+    // Por encima de los puntos del carrusel.
+    bottom: 80,
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: 12,
@@ -168,16 +169,26 @@ export const styles = StyleSheet.create({
      PUNTOS DE GALERÍA
   =============================================== */
 
+  // La hoja de información sube 26 px sobre la foto (body.marginTop):
+  // los puntos van por encima de ella para que siempre se vean.
   dots: {
     position: "absolute",
     left: 0,
     right: 0,
-    bottom: 10,
+    bottom: 38,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 2,
     zIndex: 6,
+  },
+
+  dotsPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 2,
+    paddingHorizontal: 6,
+    borderRadius: 999,
+    backgroundColor: "rgba(0,0,0,0.35)",
   },
 
   dotTouch: {

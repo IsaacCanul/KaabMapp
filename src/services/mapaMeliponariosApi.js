@@ -1,4 +1,4 @@
-import { supabase } from "../lib/supabase";
+import { getSesionConRespaldo, supabase } from "../lib/supabase";
 import { getMeliponariosPublicosRequest } from "./meliponariosPublicosApi";
 import { listarProductosMeliponarioRequest } from "./meliponariosPublicosApi";
 import {
@@ -54,7 +54,7 @@ export async function getMeliponariosMapaRequest() {
   const {
     data: sesion,
     error: errorSesion,
-  } = await supabase.auth.getSession();
+  } = await getSesionConRespaldo();
 
   if (errorSesion) {
     console.warn(

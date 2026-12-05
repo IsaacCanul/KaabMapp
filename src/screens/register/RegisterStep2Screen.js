@@ -8,9 +8,12 @@ import React, {
 import {
   ActivityIndicator,
   FlatList,
+  Keyboard,
   Modal,
+  Platform,
   Pressable,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from "react-native";
@@ -50,8 +53,58 @@ import {
   geocodificarLugar,
 } from "../../services/geocodificarLugar";
 
+import {
+  coordenadasLocalidad,
+  coordenadasMunicipio,
+  localidadMasCercana,
+  mismaClaveLocalidad,
+  mismaClaveMunicipio,
+} from "../../data/ubicacionINEGI";
+
 import styles
   from "./RegisterStep2Screen.styles";
+
+
+/* =====================================================
+   BUSCADOR DEL SELECTOR (sin acentos ni mayúsculas)
+===================================================== */
+
+function filtrarPorNombre(lista, texto) {
+  const q = normalizarLugar(texto ?? "");
+  if (!q) return lista ?? [];
+  const coincide = (lista ?? []).filter((item) =>
+    normalizarLugar(item.nombre).includes(q)
+  );
+  // Primero los que empiezan con lo escrito.
+  return [
+    ...coincide.filter((i) => normalizarLugar(i.nombre).startsWith(q)),
+    ...coincide.filter((i) => !normalizarLugar(i.nombre).startsWith(q)),
+  ];
+}
+
+const estilosBuscador = {
+  caja: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginHorizontal: 16,
+    marginBottom: 8,
+    paddingHorizontal: 12,
+    borderRadius: 14,
+    backgroundColor: "#F3F1EA",
+  },
+  input: {
+    flex: 1,
+    paddingVertical: 10,
+    fontSize: 15,
+    color: "#15261F",
+  },
+  vacio: {
+    textAlign: "center",
+    color: "#6B7A72",
+    padding: 20,
+  },
+};
 
 
 /* =====================================================
@@ -227,8 +280,34 @@ export default function RegisterStep2Screen({
       draft.locationSource ?? null
     );
 
+  // Texto del buscador del selector de municipio / localidad.
+  const [busqueda, setBusqueda] = useState("");
+
   const [selector, setSelector] =
     useState(null);
+
+  useEffect(() => {
+    setBusqueda("");
+  }, [selector]);
+
+  // Alto del teclado: la hoja del selector sube para que los
+  // resultados de la búsqueda no queden tapados.
+  const [altoTeclado, setAltoTeclado] = useState(0);
+
+  useEffect(() => {
+    const mostrar = Keyboard.addListener(
+      Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow",
+      (e) => setAltoTeclado(e?.endCoordinates?.height ?? 0)
+    );
+    const ocultar = Keyboard.addListener(
+      Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide",
+      () => setAltoTeclado(0)
+    );
+    return () => {
+      mostrar.remove();
+      ocultar.remove();
+    };
+  }, []);
 
   const [loadingMunicipios, setLoadingMunicipios] =
     useState(true);
@@ -368,11 +447,20 @@ export default function RegisterStep2Screen({
       setResolvingAddress(true);
 
       try {
-        const address =
-          await obtenerDireccionDesdeCoordenadas({
-            latitude: coords.latitude,
-            longitude: coords.longitude,
-          });
+        // Con señal: nombres del lugar (geocodificación). Sin señal o si
+        // falla, se usa la localidad INEGI más cercana (incluida en la app).
+        let address = null;
+        let sinRed = false;
+
+        try {
+          address =
+            await obtenerDireccionDesdeCoordenadas({
+              latitude: coords.latitude,
+              longitude: coords.longitude,
+            });
+        } catch (err) {
+          sinRed = err?.message === SIN_RED_DIRECCION;
+        }
 
         if (operation !== operationRef.current) {
           return;
@@ -391,15 +479,31 @@ export default function RegisterStep2Screen({
           setMunicipios(disponibles ?? []);
         }
 
-        const foundMunicipio =
+        const cercana = localidadMasCercana(
+          coords.latitude,
+          coords.longitude
+        );
+
+        let aproximada = false;
+
+        let foundMunicipio =
           encontrarCoincidencia(
             disponibles,
             address?.municipioCandidates
           );
 
+        if (!foundMunicipio && cercana) {
+          foundMunicipio = (disponibles ?? []).find((m) =>
+            mismaClaveMunicipio(m, cercana.claveMunicipio)
+          ) ?? null;
+          aproximada = Boolean(foundMunicipio);
+        }
+
         if (!foundMunicipio) {
           setDetectionMessage(
-            "Se marcó la ubicación, pero no se encontró el municipio exacto en el catálogo. Selecciónalo manualmente."
+            sinRed
+              ? "Punto guardado. Sin conexión no se identificó el lugar: elige el municipio y la localidad de la lista."
+              : "Se marcó la ubicación, pero no se encontró el municipio exacto en el catálogo. Selecciónalo manualmente."
           );
           return;
         }
@@ -413,11 +517,22 @@ export default function RegisterStep2Screen({
           return;
         }
 
-        const detectada =
+        let detectada =
           encontrarCoincidencia(
             availableLocalidades,
             address?.localidadCandidates
           );
+
+        if (
+          !detectada &&
+          cercana &&
+          mismaClaveMunicipio(foundMunicipio, cercana.claveMunicipio)
+        ) {
+          detectada = (availableLocalidades ?? []).find((l) =>
+            mismaClaveLocalidad(l, cercana.claveLocalidad)
+          ) ?? null;
+          if (detectada) aproximada = true;
+        }
 
         // Si el punto sigue en el municipio ya elegido y no se
         // reconoce la localidad, se conserva la que eligió la persona.
@@ -444,21 +559,23 @@ export default function RegisterStep2Screen({
             foundLocalidad?.nombre ?? "",
         });
 
+        const nota = aproximada
+          ? " (localidad más cercana al punto; revisa que sea la correcta)"
+          : "";
+
         if (foundLocalidad) {
           setDetectionMessage(
-            `Ubicación detectada: ${foundLocalidad.nombre}, ${foundMunicipio.nombre}. Puedes corregirla manualmente.`
+            `Ubicación detectada: ${foundLocalidad.nombre}, ${foundMunicipio.nombre}${nota}. Puedes corregirla manualmente.`
           );
         } else {
           setDetectionMessage(
-            `Municipio detectado: ${foundMunicipio.nombre}. Selecciona la localidad correspondiente.`
+            `Municipio detectado: ${foundMunicipio.nombre}${nota}. Selecciona la localidad correspondiente.`
           );
         }
       } catch (err) {
         if (operation === operationRef.current) {
           setDetectionMessage(
-            err?.message === SIN_RED_DIRECCION
-              ? "Punto guardado. Sin conexión no se puede identificar el lugar: elige el municipio y la localidad de la lista."
-              : "No fue posible identificar automáticamente la localidad. Selecciónala manualmente."
+            "No fue posible identificar automáticamente la localidad. Selecciónala manualmente."
           );
         }
       } finally {
@@ -518,7 +635,8 @@ export default function RegisterStep2Screen({
       const position =
         await geocodificarLugar({
           municipio: item.nombre,
-          registro: item,
+          // Coordenadas oficiales incluidas en la app (sin conexión).
+          registro: { ...item, ...coordenadasMunicipio(item) },
         });
 
       if (operation !== operationRef.current) {
@@ -592,7 +710,17 @@ export default function RegisterStep2Screen({
         await geocodificarLugar({
           municipio: municipio.nombre,
           localidad: item.nombre,
-          registro: item,
+          // Un borrador reabierto puede traer el municipio sin su
+          // clave: se toma la del catálogo.
+          registro: {
+            ...item,
+            ...coordenadasLocalidad(
+              municipio?.clave_municipio
+                ? municipio
+                : municipios.find((m) => String(m.id) === String(municipio.id)) ?? municipio,
+              item
+            ),
+          },
         });
 
       if (operation !== operationRef.current) {
@@ -1083,11 +1211,17 @@ export default function RegisterStep2Screen({
         onRequestClose={() => setSelector(null)}
       >
         <Pressable
-          style={styles.modalBackdrop}
+          style={[
+            styles.modalBackdrop,
+            altoTeclado > 0 && { paddingBottom: altoTeclado },
+          ]}
           onPress={() => setSelector(null)}
         >
           <Pressable
-            style={styles.modalCard}
+            style={[
+              styles.modalCard,
+              altoTeclado > 0 && { maxHeight: "92%", paddingBottom: 12 },
+            ]}
             onPress={(event) =>
               event.stopPropagation?.()
             }
@@ -1112,12 +1246,46 @@ export default function RegisterStep2Screen({
               </TouchableOpacity>
             </View>
 
+            <View style={estilosBuscador.caja}>
+              <Ionicons name="search" size={18} color="#6B7A72" />
+              <TextInput
+                value={busqueda}
+                onChangeText={setBusqueda}
+                placeholder={
+                  selector === "municipio"
+                    ? "Buscar municipio"
+                    : "Buscar comisaría o localidad"
+                }
+                placeholderTextColor="#8A968F"
+                style={estilosBuscador.input}
+                autoCorrect={false}
+                returnKeyType="search"
+              />
+              {busqueda.length > 0 && (
+                <TouchableOpacity
+                  onPress={() => setBusqueda("")}
+                  accessibilityLabel="Borrar búsqueda"
+                >
+                  <Ionicons name="close-circle" size={18} color="#8A968F" />
+                </TouchableOpacity>
+              )}
+            </View>
+
             <FlatList
-              data={
+              keyboardShouldPersistTaps="handled"
+              ListEmptyComponent={
+                <Text style={estilosBuscador.vacio}>
+                  {busqueda
+                    ? `Sin resultados para «${busqueda}».`
+                    : "Cargando…"}
+                </Text>
+              }
+              data={filtrarPorNombre(
                 selector === "municipio"
                   ? municipios
-                  : localidades
-              }
+                  : localidades,
+                busqueda
+              )}
               keyExtractor={(item) =>
                 String(item.id)
               }

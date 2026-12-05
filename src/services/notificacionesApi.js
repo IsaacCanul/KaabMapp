@@ -1,6 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
-import { supabase } from "../lib/supabase";
+import { getSesionConRespaldo, supabase } from "../lib/supabase";
 import { getMisMeliponariosRequest } from "./meliponariosApi";
 import { getBandejaSolicitudesTerritorialesRequest } from "./territorialApi";
 import {
@@ -234,7 +234,7 @@ function notificacionesDeTrabajador(bandeja, visitas, userId) {
 ===================================================== */
 
 async function usuarioActual() {
-  const { data } = await supabase.auth.getSession();
+  const { data } = await getSesionConRespaldo();
   return data?.session?.user ?? null;
 }
 
