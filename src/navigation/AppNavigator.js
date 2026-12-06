@@ -7,6 +7,7 @@ import * as Linking
 
 import {
   NavigationContainer,
+  getStateFromPath,
 } from "@react-navigation/native";
 
 import {
@@ -36,6 +37,12 @@ const Root =
 
 
 const linking = {
+  // Supabase regresa los datos del enlace de recuperación en el
+  // fragmento (#access_token=…). Se quita para encontrar la pantalla;
+  // ResetPassword lee el enlace completo con expo-linking.
+  getStateFromPath: (path, options) =>
+    getStateFromPath(String(path).split("#")[0], options),
+
   prefixes: [
     Linking.createURL("/"),
     "kaabmap://",
@@ -52,6 +59,9 @@ const linking = {
 
           Register:
             "register",
+
+          ResetPassword:
+            "reset-password",
 
           EmailVerificationPending:
             "email-verification-pending",

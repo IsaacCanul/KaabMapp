@@ -51,7 +51,7 @@ export default function BienvenidaLoginModal() {
           ? navigationRef.getCurrentRoute()?.name
           : null;
         if (
-          ["Login", "Register", "EmailVerificationPending", "EmailVerified"].includes(ruta)
+          ["Login", "Register", "ForgotPassword", "ResetPassword", "EmailVerificationPending", "EmailVerified"].includes(ruta)
         ) {
           return;
         }

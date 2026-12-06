@@ -251,10 +251,10 @@ export default function RegisterScreen({
       }
 
       if (
-        password.length < 8
+        password.length < 6
       ) {
         setError(
-          "La contraseña debe tener al menos 8 caracteres."
+          "La contraseña debe tener al menos 6 caracteres."
         );
         return;
       }
@@ -400,7 +400,7 @@ export default function RegisterScreen({
           )
         ) {
           setError(
-            "La configuración de Supabase no es válida."
+            "No pudimos crear tu cuenta en este momento. Inténtalo más tarde."
           );
 
         } else if (
@@ -525,7 +525,7 @@ export default function RegisterScreen({
         secureTextEntry={!showPassword}
         rightIcon={showPassword ? "eye-outline" : "eye-off-outline"}
         onRightIconPress={() => setShowPassword((value) => !value)}
-        placeholder="Mínimo 8 caracteres"
+        placeholder="Mínimo 6 caracteres"
         autoCapitalize="none"
       />
 

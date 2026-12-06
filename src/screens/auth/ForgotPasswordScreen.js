@@ -26,7 +26,7 @@ export default function ForgotPasswordScreen({ navigation }) {
       setLoading(true);
       setError("");
       await resetPasswordRequest(email);
-      setMessage("Si el correo está registrado, recibirás las instrucciones del servidor.");
+      setMessage("Si el correo está registrado, te enviaremos un enlace para crear una nueva contraseña.");
     } catch (err) {
       setError(err?.message || "No se pudo solicitar la recuperación.");
     } finally {
