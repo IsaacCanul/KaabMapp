@@ -47,7 +47,8 @@
           "enableBackgroundPlayback": false
         }
       ],
-      "expo-asset"
+      "expo-asset",
+      "./plugins/withAtrasAndroid16"
     ],
     "scheme": "kaabmap"
   }
