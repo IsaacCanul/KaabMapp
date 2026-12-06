@@ -132,8 +132,8 @@ export async function getMeliponariosMapaRequest() {
     )
   ) {
     throw new Error(
-      "No se pudieron consultar los marcadores. " +
-      "Revisa los permisos de las RPC de Supabase."
+      "No se pudieron cargar los meliponarios del mapa. " +
+      "Inténtalo de nuevo en un momento."
     );
   }
 

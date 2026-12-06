@@ -35,7 +35,7 @@ const MENSAJES = {
   "55000": "Resuelve o cierra la visita activa del grupo antes de cambiar su zona.",
   "23505": "Ya existe un grupo con ese nombre en la zona. Solicita a administración que cambie el nombre del grupo.",
   "22023": "Faltan datos o no son válidos.",
-  PGRST202: "Esta función todavía no está disponible en el servidor.",
+  PGRST202: "Esta función todavía no está disponible.",
 };
 
 function error(e, accion) {

@@ -52,7 +52,7 @@ export const CAMPOS_MONITOREO = [
 
 const legible = (error, accion) => {
   const m = String(error?.message ?? "");
-  if (error?.code === "PGRST202") return new Error(`${accion}: la función aún no está disponible en el servidor.`);
+  if (error?.code === "PGRST202") return new Error(`${accion}: esta función todavía no está disponible.`);
   return new Error(m ? `${accion}: ${m}` : `${accion}: no se pudo completar.`);
 };
 

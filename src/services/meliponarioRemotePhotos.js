@@ -191,7 +191,7 @@ export function rutaDeReserva(reserva) {
 
   if (bucket !== BUCKET) {
     throw new Error(
-      `El backend indicó un bucket distinto: ${bucket}`
+      "No se pudo guardar la fotografía. Inténtalo de nuevo."
     );
   }
 
@@ -285,10 +285,8 @@ export async function subirImagenRemota(
 
   if (uploadError) {
     throw new Error(
-      "Se reservó la fotografía, pero " +
-      "falló la subida a Storage: " +
-      uploadError.message +
-      ". Comprueba la reserva antes de reintentar."
+      "No se pudo subir la fotografía. " +
+      "Revisa tu conexión e inténtalo de nuevo."
     );
   }
 
@@ -306,7 +304,7 @@ export async function subirImagenRemota(
 
   if (!registro) {
     throw new Error(
-      "La imagen llegó a Storage, pero " +
+      "La fotografía se subió, pero " +
       "no se pudo confirmar su asociación " +
       "al meliponario."
     );
@@ -373,7 +371,7 @@ export async function subirFotosSeleccionadas(
     MAX_FOTOS
   ) {
     throw new Error(
-      `Ya tienes ${existentes.length} fotografías en Supabase. ` +
+      `Ya tienes ${existentes.length} fotografías guardadas. ` +
       `Solo puedes agregar ${Math.max(
         0,
         MAX_FOTOS - existentes.length

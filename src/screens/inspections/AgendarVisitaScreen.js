@@ -352,8 +352,8 @@ export default function AgendarVisitaScreen({ navigation, route }) {
             <View style={styles.errorBox}>
               <Ionicons name="construct-outline" size={20} color="#B42318" />
               <Text style={styles.errorText}>
-                La agenda de visitas todavía no está instalada en el servidor.
-                Podrás programar en cuanto el equipo de backend la publique.
+                La agenda de visitas todavía no está disponible.
+                Podrás programar visitas en cuanto se habilite.
               </Text>
             </View>
           )}

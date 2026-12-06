@@ -50,7 +50,7 @@ export async function obtenerUrlImagenRequest({
 }) {
   if (!bucket || !rutaStorage) {
     throw new Error(
-      "Falta el bucket o la ruta de la fotografía."
+      "No se encontró la fotografía."
     );
   }
 

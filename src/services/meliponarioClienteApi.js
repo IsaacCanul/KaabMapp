@@ -44,7 +44,7 @@ export function infoEstadoOperativo(valor) {
 
 function error(err, accion) {
   if (err?.code === "PGRST202" || err?.code === "42883") {
-    return new Error(`${accion}: el servidor todavía no tiene disponible esta función.`);
+    return new Error(`${accion}: esta función todavía no está disponible.`);
   }
   return new Error(err?.message || `${accion}: no se pudo completar.`);
 }

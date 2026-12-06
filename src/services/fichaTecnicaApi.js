@@ -264,7 +264,7 @@ const esFaltaBackend = (error) =>
 
 function errorLegible(error, accion) {
   if (esFaltaBackend(error)) {
-    return new Error(`${accion}: el servidor todavía no tiene disponible esta función.`);
+    return new Error(`${accion}: esta función todavía no está disponible.`);
   }
   return new Error(error?.message || `${accion}: no se pudo completar.`);
 }
@@ -493,7 +493,7 @@ export function formatearProgramacion(fecha, hora, { conDia = true } = {}) {
 
 function mensajeAgenda(error, porDefecto) {
   if (esFaltaBackend(error)) {
-    return "La agenda de visitas todavía no está disponible en el servidor.";
+    return "La agenda de visitas todavía no está disponible.";
   }
   const m = String(error?.message ?? "");
   if (/pasad|anterior|past/i.test(m)) return "La fecha no puede ser anterior a hoy.";

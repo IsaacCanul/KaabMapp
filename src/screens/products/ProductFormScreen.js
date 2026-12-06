@@ -230,8 +230,8 @@ export default function ProductFormScreen({ navigation, route }) {
         <View style={styles.content}>
 
         <InfoBox>
-          Catálogo de productos del meliponario. Esta versión guarda los cambios
-          únicamente en este dispositivo, sin modificar la base de datos.
+          Catálogo de productos del meliponario. Los productos se muestran
+          junto a tu meliponario cuando está publicado.
         </InfoBox>
 
         <Text style={styles.label}>Meliponario *</Text>

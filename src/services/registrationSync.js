@@ -339,7 +339,7 @@ export async function discardRegistrationJob(
     ].includes(job.status)
   ) {
     throw new Error(
-      "No se puede descartar: la creación ya pudo llegar al servidor."
+      "No se puede descartar: es posible que el registro ya se haya guardado. Revisa Mis registros."
     );
   }
 
@@ -422,7 +422,7 @@ export async function syncRegistrationJob(
         status: "needs_action",
 
         lastError:
-          "No se confirmó la creación en Supabase. Verifica Mis registros antes de reintentar.",
+          "No se pudo confirmar que el registro se guardó. Revisa Mis registros antes de reintentar.",
       });
 
       return {
@@ -475,7 +475,7 @@ export async function syncRegistrationJob(
         typeof serverId !== "string"
       ) {
         throw new Error(
-          "La RPC no devolvió el identificador del borrador."
+          "No se pudo confirmar el borrador. Inténtalo de nuevo."
         );
       }
 
@@ -490,7 +490,7 @@ export async function syncRegistrationJob(
 
     if (!serverId) {
       throw new Error(
-        "El borrador no tiene identificador de Supabase."
+        "El borrador todavía no se ha guardado en tu cuenta."
       );
     }
 

@@ -387,8 +387,8 @@ export default function FichaTecnicaScreen({ navigation, route }) {
       const subidas = await subirPendientes(id ?? visitaId);
       setMensaje(
         subidas
-          ? `Borrador guardado en el servidor con ${subidas} fotografía(s) nueva(s).`
-          : "Borrador guardado en el servidor."
+          ? `Borrador guardado con ${subidas} fotografía(s) nueva(s).`
+          : "Borrador guardado."
       );
     } catch (e) {
       setError((e?.message ?? "No se pudo guardar.") + " Lo capturado sigue en este teléfono.");
@@ -808,7 +808,7 @@ export default function FichaTecnicaScreen({ navigation, route }) {
 
               <Text style={styles.hint}>
                 Lo que capturas también se guarda en el teléfono, aunque no
-                tengas señal. «Guardar borrador» lo sube al servidor.
+                tengas señal. «Guardar borrador» lo guarda en tu cuenta.
               </Text>
             </>
           )}

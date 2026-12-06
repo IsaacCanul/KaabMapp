@@ -37,8 +37,7 @@ const esFaltaBackend = (error) =>
 function mensaje(error, accion) {
   if (esFaltaBackend(error)) {
     return new Error(
-      `${accion} todavía no está disponible: el equipo de backend debe ` +
-      "instalar las funciones de solicitudes de cambios."
+      `${accion} todavía no está disponible.`
     );
   }
 
@@ -352,7 +351,7 @@ export async function prepararSolicitudCambioRequest(
   );
 
   if (error) throw mensaje(error, "Guardar los cambios");
-  if (!solicitudId) throw new Error("El backend no devolvió la solicitud de cambios.");
+  if (!solicitudId) throw new Error("No se pudo confirmar la solicitud de cambios. Inténtalo de nuevo.");
 
   // Fotos nuevas: se guardan en la solicitud, no en el meliponario.
   const nuevas = fotos
