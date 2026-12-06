@@ -308,6 +308,30 @@ export const styles = StyleSheet.create({
     justifyContent: "center",
   },
 
+  /* Ayuda y soporte */
+  helpButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    marginHorizontal: 20,
+    marginTop: 24,
+    padding: 14,
+    borderRadius: 20,
+    backgroundColor: "white",
+    borderWidth: 1,
+    borderColor: UI.border,
+  },
+  helpIcon: {
+    width: 42,
+    height: 42,
+    borderRadius: 14,
+    backgroundColor: UI.soft,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  helpTitle: { fontSize: 15, fontWeight: "900", color: UI.text },
+  helpText: { fontSize: 13, color: UI.gray, marginTop: 2 },
+
   /* Cerrar sesión */
   logoutButton: {
     flexDirection: "row",

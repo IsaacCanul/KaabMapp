@@ -1007,6 +1007,25 @@ export default function ProfileScreen({
         </View>
 
         {/* ===================================
+            AYUDA Y SOPORTE
+        =================================== */}
+
+        <TouchableOpacity
+          style={styles.helpButton}
+          onPress={() => navigation.navigate("Help")}
+          accessibilityRole="button"
+        >
+          <View style={styles.helpIcon}>
+            <Ionicons name="help-buoy-outline" size={22} color={UI.action} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.helpTitle}>Ayuda y soporte</Text>
+            <Text style={styles.helpText}>Cómo funciona la app y cómo contactarnos</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={20} color={UI.gray} />
+        </TouchableOpacity>
+
+        {/* ===================================
             CERRAR SESIÓN
         =================================== */}
 

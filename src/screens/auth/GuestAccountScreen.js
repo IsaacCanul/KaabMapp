@@ -1,5 +1,6 @@
 import React from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
 
 import AuthLayout from "../../components/AuthLayout";
 import PrimaryButton from "../../components/PrimaryButton";
@@ -13,7 +14,7 @@ const BENEFICIOS = [
   ["frasco", "Muestra tus productos", "Miel, propóleo, polen y más."],
 ];
 
-export default function GuestAccountScreen() {
+export default function GuestAccountScreen({ navigation }) {
   return (
     <AuthLayout
       title="Tu cuenta de KaabMap"
@@ -45,11 +46,29 @@ export default function GuestAccountScreen() {
         onPress={() => openRegister()}
         style={{ marginTop: 10 }}
       />
+
+      <TouchableOpacity
+        style={styles.ayuda}
+        onPress={() => navigation?.navigate("Help")}
+        accessibilityRole="button"
+      >
+        <Ionicons name="help-buoy-outline" size={18} color={UI.action} />
+        <Text style={styles.ayudaTexto}>Ayuda y soporte</Text>
+      </TouchableOpacity>
     </AuthLayout>
   );
 }
 
 const styles = StyleSheet.create({
+  ayuda: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    paddingVertical: 16,
+    marginTop: 6,
+  },
+  ayudaTexto: { color: UI.action, fontSize: 15, fontWeight: "800" },
   list: {
     gap: 10,
     marginBottom: 22,

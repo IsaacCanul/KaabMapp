@@ -30,6 +30,9 @@ import ReportesScreen
 import DashboardScreen
   from "../../screens/profile/DashboardScreen";
 
+import HelpScreen
+  from "../../screens/profile/HelpScreen";
+
 const Stack = createNativeStackNavigator();
 
 function AccountHome(props) {
@@ -37,7 +40,7 @@ function AccountHome(props) {
 
   return isAuthenticated
     ? <ProfileScreen {...props} />
-    : <GuestAccountScreen />;
+    : <GuestAccountScreen {...props} />;
 }
 
 export default function AccountStack() {
@@ -78,6 +81,11 @@ export default function AccountStack() {
       <Stack.Screen
         name="Dashboard"
         component={DashboardScreen}
+      />
+
+      <Stack.Screen
+        name="Help"
+        component={HelpScreen}
       />
     </Stack.Navigator>
   );
