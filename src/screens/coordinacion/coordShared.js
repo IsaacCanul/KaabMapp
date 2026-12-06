@@ -27,6 +27,18 @@ export const fecha = (v) => {
     : d.toLocaleDateString("es-MX", { day: "numeric", month: "short", year: "numeric" });
 };
 
+// Textos legibles para los estados que entrega el backend.
+const TEXTO_ASIGNACION = { asignada: "asignada", cancelada: "cancelada" };
+const TEXTO_FICHA = {
+  borrador: "en captura",
+  enviada: "enviada",
+  en_revision: "en revisión",
+  correccion: "corrección solicitada",
+  aprobada: "aprobada",
+};
+export const textoAsignacion = (v) => (v ? TEXTO_ASIGNACION[v] ?? String(v).replace(/_/g, " ") : "—");
+export const textoFicha = (v) => (v ? TEXTO_FICHA[v] ?? String(v).replace(/_/g, " ") : "sin capturar");
+
 export const fechaHora = (v) => {
   if (!v) return "—";
   const d = new Date(v);

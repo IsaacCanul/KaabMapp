@@ -93,7 +93,7 @@ async function latestSolicitudes(ids) {
           "solicitudes_meliponario"
         )
         .select(
-          "id,meliponario_id,estado,numero_intento,observaciones_cliente,fecha_envio,fecha_resolucion"
+          "id,meliponario_id,estado,numero_intento,observaciones_cliente,fecha_envio,fecha_resolucion,fecha_actualizacion"
         )
         .in(
           "meliponario_id",

@@ -23,6 +23,7 @@ import {
 } from "react-native";
 
 import { useFocusEffect } from "@react-navigation/native";
+import useAltoTeclado from "../../hooks/useAltoTeclado";
 import { Ionicons } from "@expo/vector-icons";
 
 import {
@@ -374,6 +375,8 @@ export default function MyMeliponariosScreen({
   } = useMeliponarioDraft();
 
   const [registros, setRegistros] = useState([]);
+  // Las ventanas con campo de texto suben sobre el teclado.
+  const altoTeclado = useAltoTeclado();
   const [portadas, setPortadas] = useState({});
   const [fotosAntiguas, setFotosAntiguas] = useState({});
   const [filtro, setFiltro] = useState("todos");
@@ -448,7 +451,7 @@ export default function MyMeliponariosScreen({
           if (!activo) return;
           const mapa = {};
           for (const v of lista) {
-            if (v.estado_asignacion && v.estado_asignacion !== "activa") continue;
+            if (v.estado_asignacion === "cancelada") continue;
             mapa[String(v.meliponario_id)] ??= v;
           }
           setVisitas(mapa);
@@ -605,13 +608,15 @@ export default function MyMeliponariosScreen({
 
       if (!detalle) {
         throw new Error(
-          "No se encontró el borrador en Supabase."
+          "No se encontró el borrador. Actualiza Mis registros e inténtalo de nuevo."
         );
       }
 
       const draft = {
         meliponarioId: item.id,
         localJobId: null,
+        // Al terminar de corregir se ofrece guardar y reenviar en un paso.
+        enCorreccion: estadoSolicitud(item) === "correccion",
 
         nombre: detalle.nombre ?? "",
         descripcion: detalle.descripcion ?? "",
@@ -720,8 +725,8 @@ export default function MyMeliponariosScreen({
       ) {
         throw new Error(
           "No se recuperaron las coordenadas del borrador. " +
-          "Para evitar sobrescribir la ubicación, " +
-          "revisa primero la respuesta de la API."
+          "Para no perder la ubicación, " +
+          "inténtalo de nuevo en un momento."
         );
       }
 
@@ -903,7 +908,7 @@ export default function MyMeliponariosScreen({
     const acepto = await confirmar(
       "Recuperar fotografías antiguas",
       `Se encontraron fotos anteriores de «${item.nombre}» ` +
-        "en este dispositivo. ¿Quieres subirlas a Supabase?"
+        "en este dispositivo. ¿Quieres agregarlas a tu registro?"
     );
 
     if (!acepto) return;
@@ -915,7 +920,7 @@ export default function MyMeliponariosScreen({
 
       mostrarAviso(
         "Fotografías sincronizadas",
-        "Ahora están vinculadas al meliponario en Supabase."
+        "Ahora forman parte de tu meliponario."
       );
 
       recargar();
@@ -1256,7 +1261,7 @@ export default function MyMeliponariosScreen({
                           {formatearProgramacion(
                             visitas[String(item.id)].fecha_programada,
                             visitas[String(item.id)].hora_programada
-                          )}
+                          ) || "Asignada · el trabajador de campo está por programar el día"}
                         </Text>
                       </View>
                     </View>
@@ -1334,7 +1339,7 @@ export default function MyMeliponariosScreen({
 
                   {puedeEditar && fotosAntiguas[String(item.id)] && !portada && (
                     <Action
-                      title="Subir fotos anteriores a Supabase"
+                      title="Agregar fotos anteriores"
                       icon="cloud-upload-outline"
                       wide
                       onPress={() => recuperarFotosAntiguas(item)}
@@ -1366,7 +1371,7 @@ export default function MyMeliponariosScreen({
         animationType="fade"
         onRequestClose={() => setBaja(null)}
       >
-        <View style={styles.modalBackdrop}>
+        <View style={[styles.modalBackdrop, altoTeclado > 0 && { paddingBottom: altoTeclado }]}>
           <View style={styles.modalCard}>
             <View style={[styles.modalIcon, { backgroundColor: "#FDECEC" }]}>
               <Ionicons name="trash-outline" size={22} color={C.red} />
@@ -1427,7 +1432,7 @@ export default function MyMeliponariosScreen({
         animationType="fade"
         onRequestClose={() => setContacto(null)}
       >
-        <View style={styles.modalBackdrop}>
+        <View style={[styles.modalBackdrop, altoTeclado > 0 && { paddingBottom: altoTeclado }]}>
           <View style={styles.modalCard}>
             <View style={styles.modalIcon}>
               <Ionicons name="call" size={22} color={C.green} />

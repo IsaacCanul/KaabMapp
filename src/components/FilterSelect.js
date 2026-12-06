@@ -12,6 +12,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { Icono } from "./BeeIcons";
+import useAltoTeclado from "../hooks/useAltoTeclado";
 
 const C = {
   green: "#06492E",
@@ -47,6 +48,8 @@ export default function FilterSelect({
   searchable,
 }) {
   const insets = useSafeAreaInsets();
+  // La lista sube sobre el teclado al escribir en el buscador.
+  const altoTeclado = useAltoTeclado();
   const [abierto, setAbierto] = useState(false);
   const [buscar, setBuscar] = useState("");
 
@@ -120,7 +123,7 @@ export default function FilterSelect({
       )}
 
       <Modal visible={abierto} transparent animationType="fade" onRequestClose={cerrar}>
-        <Pressable style={s.backdrop} onPress={cerrar} accessibilityLabel="Cerrar lista">
+        <Pressable style={[s.backdrop, altoTeclado > 0 && { paddingBottom: altoTeclado }]} onPress={cerrar} accessibilityLabel="Cerrar lista">
           <Pressable
             style={[s.sheet, { paddingBottom: 12 + insets.bottom }]}
             onPress={() => {}}

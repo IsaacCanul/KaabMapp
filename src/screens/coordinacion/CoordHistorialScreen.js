@@ -4,7 +4,7 @@ import { ScrollView, Text, View } from "react-native";
 import ModernHeader from "../../components/ModernHeader";
 import { historialMeliponarioRequest } from "../../services/coordinacionApi";
 import { TIPOS_VISITA, formatearProgramacion } from "../../services/fichaTecnicaApi";
-import { Estado, fecha, fechaHora, s } from "./coordShared";
+import { Estado, fecha, fechaHora, s, textoAsignacion, textoFicha } from "./coordShared";
 
 // Historial de solo lectura: visitas técnicas y cambios de día/hora.
 export default function CoordHistorialScreen({ navigation, route }) {
@@ -42,7 +42,7 @@ export default function CoordHistorialScreen({ navigation, route }) {
                   <Text style={s.sub}>{v.trabajador_nombre || "Trabajador"} · asignada el {fecha(v.fecha_asignacion)}</Text>
                   {!!v.motivo_asignacion && <Text style={s.meta}>{v.motivo_asignacion}</Text>}
                   <Text style={s.meta}>
-                    Asignación: {v.estado_asignacion ?? "—"} · Ficha: {v.estado_formulario ?? "sin capturar"}
+                    Asignación: {textoAsignacion(v.estado_asignacion)} · Ficha: {textoFicha(v.estado_formulario)}
                     {v.fecha_envio ? ` · enviada ${fecha(v.fecha_envio)}` : ""}
                     {v.fecha_aprobacion ? ` · aprobada ${fecha(v.fecha_aprobacion)}` : ""}
                   </Text>

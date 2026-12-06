@@ -6,7 +6,7 @@ import { Ionicons } from "@expo/vector-icons";
 import ModernHeader, { UI } from "../../components/ModernHeader";
 import { calendarioRequest } from "../../services/coordinacionApi";
 import { TIPOS_VISITA, aFechaTexto, deFechaTexto } from "../../services/fichaTecnicaApi";
-import { Chip, Estado, s } from "./coordShared";
+import { Chip, Estado, s, textoAsignacion, textoFicha } from "./coordShared";
 
 const tituloMes = (d) => {
   const t = d.toLocaleDateString("es-MX", { month: "long", year: "numeric" });
@@ -100,7 +100,7 @@ export default function CoordCalendarioScreen({ navigation }) {
                     <Text style={s.sub}>{[v.localidad_nombre, v.trabajador_nombre].filter(Boolean).join(" · ")}</Text>
                     {!!v.motivo_asignacion && <Text style={s.meta}>{v.motivo_asignacion}</Text>}
                     <Text style={s.meta}>
-                      Asignación: {v.estado_asignacion ?? "—"} · Ficha: {v.estado_formulario ?? "sin capturar"}
+                      Asignación: {textoAsignacion(v.estado_asignacion)} · Ficha: {textoFicha(v.estado_formulario)}
                     </Text>
                   </View>
                 ))}

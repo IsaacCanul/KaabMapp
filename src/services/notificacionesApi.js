@@ -3,6 +3,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { getSesionConRespaldo, supabase } from "../lib/supabase";
 import { getMisMeliponariosRequest } from "./meliponariosApi";
 import { getBandejaSolicitudesTerritorialesRequest } from "./territorialApi";
+import { agendaRequest, bandejaRevisionesRequest } from "./coordinacionApi";
 import {
   DIAS_MAX_CALENDARIO,
   formatearProgramacion,
@@ -31,6 +32,7 @@ import {
 ===================================================== */
 
 const FIELD_WORKER_ROLE_ID = 4;
+const COORDINATOR_ROLE_ID = 3;
 
 const nombre = (m) => m?.nombre || m?.nombre_meliponario || "tu meliponario";
 
@@ -101,7 +103,8 @@ function notificacionesDeRegistros(registros, visitasCliente = []) {
         tipo: "correccion",
         titulo: "Te pidieron correcciones",
         mensaje: `Revisa y corrige los datos de «${nombre(m)}», y vuelve a enviarlo.`,
-        fecha: s?.fecha_resolucion,
+        // Al pedir corrección el backend no llena fecha_resolucion.
+        fecha: s?.fecha_resolucion ?? s?.fecha_actualizacion,
         destino,
       });
     }
@@ -132,12 +135,14 @@ function notificacionesDeRegistros(registros, visitasCliente = []) {
   // Visitas técnicas programadas por el trabajador de campo.
   // El id incluye día y hora: si se reprograma aparece un aviso nuevo.
   for (const v of visitasCliente) {
-    if (v.estado_asignacion && v.estado_asignacion !== "activa") continue;
+    if (v.estado_asignacion === "cancelada") continue;
     lista.push({
       id: `visita-cliente:${v.asignacion_id}:${v.fecha_programada}:${v.hora_programada ?? ""}`,
       tipo: "visita",
       titulo: "Visita técnica programada",
-      mensaje: `El trabajador de campo visitará «${nombre(v)}» el ${formatearProgramacion(v.fecha_programada, v.hora_programada)}.`,
+      mensaje: v.fecha_programada
+        ? `El trabajador de campo visitará «${nombre(v)}» el ${formatearProgramacion(v.fecha_programada, v.hora_programada)}.`
+        : `Se asignó una visita técnica a «${nombre(v)}». El trabajador de campo programará el día y aquí lo verás.`,
       fecha: v.fecha_programada,
       destino,
     });
@@ -196,7 +201,10 @@ function notificacionesDeTrabajador(bandeja, visitas, userId) {
         mensaje:
           `El coordinador pidió corregir la ficha de «${nombre(v)}»` +
           (v.comentario_coordinador ? `: «${v.comentario_coordinador}»` : "."),
+        // El backend no envía cuándo se devolvió: se usa la primera vez
+        // que este teléfono la detecta (ver fechasVistas).
         fecha: v.fecha_asignacion,
+        fechaVista: true,
         destino: destinoVisitas,
       });
     } else if (v.estado_ficha === "aprobada") {
@@ -206,6 +214,7 @@ function notificacionesDeTrabajador(bandeja, visitas, userId) {
         titulo: "Ficha técnica aprobada",
         mensaje: `El coordinador aprobó la ficha de «${nombre(v)}».`,
         fecha: v.fecha_asignacion,
+        fechaVista: true,
         destino: destinoVisitas,
       });
     }
@@ -222,6 +231,42 @@ function notificacionesDeTrabajador(bandeja, visitas, userId) {
       mensaje: `El coordinador te asignó «${nombre(v)}» (${v.localidad_nombre || "sin localidad"}) para una visita técnica. ${v.fecha_programada ? `Programada: ${formatearProgramacion(v.fecha_programada, v.hora_programada)}. En el lugar` : "Programa el día de la visita y, en el lugar,"} llena y envía el formulario técnico.`,
       fecha: v.fecha_asignacion,
       destino: destinoVisitas,
+    });
+  }
+
+  return lista;
+}
+
+
+/* PARA EL COORDINADOR DE CAMPO */
+
+function notificacionesDeCoordinador(agenda, bandeja) {
+  const lista = [];
+
+  // Registros aprobados que esperan la primera visita técnica.
+  for (const a of agenda) {
+    if (a.estado_tecnico !== "primera_visita_pendiente") continue;
+    lista.push({
+      id: `coord-primera:${a.meliponario_id}`,
+      tipo: "inspeccion",
+      titulo: "Meliponario por asignar",
+      mensaje: `«${a.nombre || "Meliponario"}» (${a.localidad || "sin localidad"}) ya fue aprobado y espera su primera visita técnica. Asígnala a un trabajador de tu grupo.`,
+      fecha: a.fecha_aprobacion ?? null,
+      destino: { tab: "Coordinación", screen: "CoordVisitas" },
+    });
+  }
+
+  // Fichas técnicas enviadas por los trabajadores.
+  for (const f of bandeja) {
+    const id = f.visita_tecnica_id ?? f.id;
+    const fecha = f.fecha_envio ?? f.fecha_actualizacion ?? null;
+    lista.push({
+      id: `coord-ficha:${id}:${fecha ?? ""}`,
+      tipo: "revision",
+      titulo: "Ficha técnica por revisar",
+      mensaje: `${f.trabajador_nombre ?? ([f.trabajador_nombres ?? f.nombre_trabajador, f.trabajador_apellidos].filter(Boolean).join(" ") || "Un trabajador")} envió la ficha de «${f.nombre_meliponario ?? f.meliponario_nombre ?? "un meliponario"}». Revísala para aprobarla o pedir corrección.`,
+      fecha,
+      destino: { tab: "Coordinación", screen: "CoordRevisiones" },
     });
   }
 
@@ -260,8 +305,18 @@ export async function getNotificacionesRequest() {
   }
 
   let lista;
+  const rol = await rolActual(user.id);
 
-  if ((await rolActual(user.id)) === FIELD_WORKER_ROLE_ID) {
+  if (rol === COORDINATOR_ROLE_ID) {
+    const [agenda, bandeja] = await Promise.allSettled([
+      agendaRequest(),
+      bandejaRevisionesRequest(),
+    ]);
+    lista = notificacionesDeCoordinador(
+      agenda.status === "fulfilled" ? agenda.value : [],
+      bandeja.status === "fulfilled" ? bandeja.value : []
+    );
+  } else if (rol === FIELD_WORKER_ROLE_ID) {
     const [bandeja, visitas] = await Promise.allSettled([
       getBandejaSolicitudesTerritorialesRequest(),
       getMisVisitasAsignadasRequest(),
@@ -282,9 +337,14 @@ export async function getNotificacionesRequest() {
   }
 
   const leidas = await leerLeidas(user.id);
+  const vistas = await fechasVistas(user.id, lista);
 
   const notificaciones = lista
-    .map((n) => ({ ...n, leida: leidas.has(n.id) }))
+    .map(({ fechaVista, ...n }) => ({
+      ...n,
+      fecha: fechaVista ? vistas[n.id] ?? n.fecha : n.fecha,
+      leida: leidas.has(n.id),
+    }))
     .sort((a, b) => tiempo(b.fecha) - tiempo(a.fecha));
 
   return { autenticado: true, notificaciones };
@@ -326,6 +386,38 @@ async function escribirLeidas(userId, set) {
     await AsyncStorage.setItem(clave(userId), JSON.stringify([...set].slice(-500)));
   } catch {
     // Sin almacenamiento: la notificación seguirá como no leída.
+  }
+}
+
+/*
+ * Primera vez que el teléfono detectó cada aviso marcado con fechaVista
+ * (el backend no entrega la fecha de esos eventos).
+ */
+const claveVistas = (userId) => `kaabmap:notificaciones-vistas:${userId}`;
+
+async function fechasVistas(userId, lista) {
+  const ids = lista.filter((n) => n.fechaVista).map((n) => n.id);
+  if (!ids.length) return {};
+  try {
+    const valor = await AsyncStorage.getItem(claveVistas(userId));
+    const vistas = valor ? JSON.parse(valor) : {};
+    const ahora = new Date().toISOString();
+    let cambio = false;
+    for (const id of ids) {
+      if (!vistas[id]) {
+        vistas[id] = ahora;
+        cambio = true;
+      }
+    }
+    if (cambio) {
+      // Límite para que no crezca sin fin.
+      const recortado = Object.fromEntries(Object.entries(vistas).slice(-300));
+      await AsyncStorage.setItem(claveVistas(userId), JSON.stringify(recortado));
+      return recortado;
+    }
+    return vistas;
+  } catch {
+    return {};
   }
 }
 

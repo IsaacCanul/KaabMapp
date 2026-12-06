@@ -35,6 +35,8 @@ import { discardRegistrationJob, enqueueMeliponarioRegistration } from "../../se
 
 import { MENSAJE_SIN_CONEXION } from "../../lib/redSinConexion";
 
+import { enviarBorradorARevisionRequest } from "../../services/borradoresMeliponarioApi";
+
 import {
   MAX_FOTOS,
   MIN_FOTOS,
@@ -198,7 +200,14 @@ export default function RegisterStep5Screen({
      GUARDAR BORRADOR Y FOTOGRAFÍAS
   ========================================= */
 
-  const handleGuardarBorrador = async () => {
+  // Corrección pedida por el trabajador de campo: se guarda y se reenvía
+  // en un solo paso (antes había que guardar y luego reenviar desde Mis
+  // registros, y si se reenviaba sin guardar se mandaban los datos viejos).
+  const enCorreccion = Boolean(draft.enCorreccion) && !editandoAprobado && !verificando;
+
+  const handleGuardarBorrador = async (opciones) => {
+    const reenviar = enCorreccion && opciones?.reenviar === true;
+
     if (loading) {
       return;
     }
@@ -349,12 +358,36 @@ export default function RegisterStep5Screen({
 `
           : "";
 
+      if (reenviar) {
+        try {
+          await enviarBorradorARevisionRequest(idGuardado);
+          aviso(
+            "Corrección reenviada",
+            "Tus cambios quedaron guardados y el registro volvió a revisión. " +
+            "Un trabajador de campo de tu zona lo revisará." +
+            (notaProductos.trim() ? `\n\n${notaProductos.trim()}` : "")
+          );
+        } catch (e) {
+          aviso(
+            "Cambios guardados, falta reenviar",
+            "Tus cambios quedaron guardados, pero no se pudo reenviar a revisión: " +
+            (e?.message ?? "error desconocido") +
+            "\n\nPuedes reenviarlo desde Mis registros con «Reenviar corrección»."
+          );
+        }
+        resetDraft();
+        navigation.navigate("MyMeliponarios");
+        return;
+      }
+
       aviso(
         "Borrador guardado",
-        "El meliponario quedó guardado en Supabase. " +
-        "Las fotografías seleccionadas se subieron a Storage.\n\n" +
+        "El meliponario quedó guardado en tu cuenta, " +
+        "junto con las fotografías seleccionadas.\n\n" +
         notaProductos +
-        "Todavía NO se ha enviado a revisión."
+        (enCorreccion
+          ? "Todavía NO se ha reenviado: usa «Reenviar corrección» en Mis registros."
+          : "Todavía NO se ha enviado a revisión.")
       );
 
       resetDraft();
@@ -679,7 +712,7 @@ export default function RegisterStep5Screen({
           },
         ]}
         disabled={loading}
-        onPress={handleGuardarBorrador}
+        onPress={() => handleGuardarBorrador({ reenviar: enCorreccion })}
       >
         {loading ? (
           <ActivityIndicator
@@ -701,18 +734,32 @@ export default function RegisterStep5Screen({
 
         <Text style={styles.buttonText}>
           {loading
-            ? (editandoAprobado ? "Enviando solicitud..." : "Guardando en Supabase...")
+            ? (editandoAprobado ? "Enviando solicitud..." : "Guardando...")
             : verificando
               ? corrigio
                 ? "Guardar correcciones"
                 : "Los datos son correctos"
               : editandoAprobado
                 ? "Enviar solicitud de cambios"
-                : "Guardar borrador"}
+                : enCorreccion
+                  ? "Guardar y reenviar corrección"
+                  : "Guardar borrador"}
         </Text>
       </TouchableOpacity>
 
-      {!editandoAprobado && !verificando && (
+      {enCorreccion && !loading && (
+        <TouchableOpacity
+          onPress={() => handleGuardarBorrador({ reenviar: false })}
+          accessibilityRole="button"
+          style={{ alignSelf: "center", paddingVertical: 12 }}
+        >
+          <Text style={[styles.note, { textDecorationLine: "underline" }]}>
+            Solo guardar (reenviar después)
+          </Text>
+        </TouchableOpacity>
+      )}
+
+      {!editandoAprobado && !verificando && !enCorreccion && (
         <Text style={styles.note}>
           Después podrás seleccionar
           «Enviar a revisión» desde

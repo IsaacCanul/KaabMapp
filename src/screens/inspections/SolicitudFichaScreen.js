@@ -18,6 +18,7 @@ import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context"
 import { Ionicons } from "@expo/vector-icons";
 
 import { useAuth } from "../../context/AuthContext";
+import useAltoTeclado from "../../hooks/useAltoTeclado";
 import {
   obtenerSolicitudBasicaRequest,
   resolverSolicitudTerritorialRequest,
@@ -87,6 +88,8 @@ function Dato({ label, value }) {
 
 export default function SolicitudFichaScreen({ navigation, route }) {
   const insets = useSafeAreaInsets();
+  // El teclado no debe tapar «Cancelar» y «Confirmar decisión».
+  const altoTeclado = useAltoTeclado();
   const { user } = useAuth();
 
   const [solicitud, setSolicitud] = useState(
@@ -466,9 +469,9 @@ export default function SolicitudFichaScreen({ navigation, route }) {
         animationType="fade"
         onRequestClose={() => setDecision(null)}
       >
-        <View style={styles.overlay}>
+        <View style={[styles.overlay, altoTeclado > 0 && { paddingBottom: altoTeclado }]}>
           <View style={styles.dialog}>
-            <Text style={styles.kicker}>REVISIÓN EN SUPABASE</Text>
+            <Text style={styles.kicker}>REVISIÓN DEL REGISTRO</Text>
             <Text style={styles.dialogTitle}>
               {decision ? DECISIONES[decision].titulo : ""}
             </Text>

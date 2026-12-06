@@ -33,16 +33,33 @@ export async function generarTokenFotoRegistro() {
 
 // foto: { uri, base64?, mimeType: "image/jpeg" } ya procesada.
 async function enviarAFuncion({ userId, token, foto }) {
+  // Android / iOS: el fetch de la app no acepta archivos en FormData
+  // («Unsupported FormDataPart implementation»); se usa la subida nativa.
+  if (Platform.OS !== "web") {
+    const r = await FileSystem.uploadAsync(URL_FUNCION, foto.uri, {
+      httpMethod: "POST",
+      uploadType: FileSystem.FileSystemUploadType.MULTIPART,
+      fieldName: "photo",
+      mimeType: "image/jpeg",
+      parameters: { userId, registrationToken: token },
+      headers: { apikey: LLAVE, Authorization: `Bearer ${LLAVE}` },
+    });
+    let cuerpoNativo = {};
+    try {
+      cuerpoNativo = JSON.parse(r.body || "{}");
+    } catch {}
+    if (r.status < 200 || r.status >= 300 || !cuerpoNativo?.ok) {
+      throw new Error(cuerpoNativo?.error || `La foto no se pudo subir (${r.status}).`);
+    }
+    return cuerpoNativo.foto_perfil_storage;
+  }
+
   const form = new FormData();
   form.append("userId", userId);
   form.append("registrationToken", token);
 
-  if (Platform.OS === "web") {
-    const blob = await (await fetch(foto.uri)).blob();
-    form.append("photo", new File([blob], "perfil.jpg", { type: "image/jpeg" }));
-  } else {
-    form.append("photo", { uri: foto.uri, name: "perfil.jpg", type: "image/jpeg" });
-  }
+  const blob = await (await fetch(foto.uri)).blob();
+  form.append("photo", new File([blob], "perfil.jpg", { type: "image/jpeg" }));
 
   const respuesta = await fetch(URL_FUNCION, {
     method: "POST",
