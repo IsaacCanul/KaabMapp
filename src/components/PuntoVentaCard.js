@@ -1,10 +1,11 @@
-import React from "react";
+import React, { useState } from "react";
 import {
   Alert, Linking, Platform, StyleSheet,
   Text, TouchableOpacity, View,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import PuntoVentaMiniMap from "./PuntoVentaMiniMap";
+import ContactarSheet from "./ContactarSheet";
 
 const GREEN = "#06492E";
 const BORDER = "#E6E1D5";
@@ -27,6 +28,7 @@ function coordenadas(punto) {
 }
 
 export default function PuntoVentaCard({ punto, esPropietario = false }) {
+  const [contactoAbierto, setContactoAbierto] = useState(false);
   const coords = coordenadas(punto);
   const nombre = punto?.punto_venta_tipo === "Punto de venta externo"
     ? punto.punto_venta_nombre || "Punto de venta"
@@ -55,7 +57,7 @@ export default function PuntoVentaCard({ punto, esPropietario = false }) {
   };
   const contactar = () => {
     if (!puedeContactar) return aviso("El productor aún no ha autorizado un número de contacto.");
-    abrir(`https://wa.me/${telefono}`);
+    setContactoAbierto(true);
   };
 
   return (
@@ -101,10 +103,16 @@ export default function PuntoVentaCard({ punto, esPropietario = false }) {
         </TouchableOpacity>
         <TouchableOpacity accessibilityRole="button" disabled={!puedeContactar}
           onPress={contactar} style={[styles.contactButton, !puedeContactar && styles.disabled]}>
-          <Ionicons name="logo-whatsapp" size={18} color="#FFFFFF" />
+          <Ionicons name="call-outline" size={18} color="#FFFFFF" />
           <Text style={styles.contactText}>Contactar productor</Text>
         </TouchableOpacity>
       </View>
+      <ContactarSheet
+        visible={contactoAbierto}
+        onClose={() => setContactoAbierto(false)}
+        telefono={telefono}
+        nombre={nombre}
+      />
     </View>
   );
 }

@@ -22,6 +22,7 @@ import {
 
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import PhotoViewer from "../../components/PhotoViewer";
+import ContactarSheet from "../../components/ContactarSheet";
 import {
   SafeAreaView,
   useSafeAreaInsets,
@@ -239,6 +240,7 @@ export default function MeliponarioDetailScreen({
   // Carrusel: avanza solo; se pausa mientras se desliza a mano,
   // con la foto ampliada o si el usuario pidió reducir movimiento.
   const [viewerOpen, setViewerOpen] = useState(false);
+  const [contactoAbierto, setContactoAbierto] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [reduceMotion, setReduceMotion] = useState(false);
 
@@ -605,14 +607,8 @@ export default function MeliponarioDetailScreen({
       return;
     }
 
-    try {
-      await Linking.openURL(`tel:${phone}`);
-    } catch {
-      aviso(
-        "Error",
-        "No se pudo abrir la aplicación de teléfono."
-      );
-    }
+    // La persona elige: llamada o WhatsApp.
+    setContactoAbierto(true);
   };
 
   if (loading && !record) {
@@ -724,7 +720,7 @@ export default function MeliponarioDetailScreen({
               </Text>
 
               <Text style={styles.noPhotoCaption}>
-                Sin fotografías registradas en Supabase
+                Sin fotografías registradas
               </Text>
             </View>
           )}
@@ -1078,6 +1074,14 @@ export default function MeliponarioDetailScreen({
           </Text>
         </TouchableOpacity>
       </View>
+
+      {/* LLAMAR O WHATSAPP */}
+      <ContactarSheet
+        visible={contactoAbierto}
+        onClose={() => setContactoAbierto(false)}
+        telefono={phone}
+        nombre={record?.nombre}
+      />
 
       {/* FOTO AMPLIADA */}
       <PhotoViewer
