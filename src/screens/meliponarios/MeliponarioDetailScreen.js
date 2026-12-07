@@ -7,6 +7,7 @@ import React, {
 } from "react";
 
 import {
+  AccessibilityInfo,
   ActivityIndicator,
   Alert,
   Image,
@@ -20,25 +21,31 @@ import {
 } from "react-native";
 
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { SafeAreaView } from "react-native-safe-area-context";
+import PhotoViewer from "../../components/PhotoViewer";
+import ContactarSheet from "../../components/ContactarSheet";
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
+import BeeIcon from "../../components/BeeIcons";
+import AudioEspecie from "../../components/AudioEspecie";
 import { useFocusEffect } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
-import PuntoVentaCard from "../../components/PuntoVentaCard";
 
 import { useAuth } from "../../context/AuthContext";
 import {
   getMeliponarioByIdRequest,
 } from "../../services/meliponariosApi";
 import {
+  DISPONIBILIDAD_PRODUCTO,
   getDetalleMeliponarioPublicoRequest,
+  listarEspeciesPublicasRequest,
+  listarProductosMeliponarioRequest,
 } from "../../services/meliponariosPublicosApi";
+import { infoEstadoOperativo } from "../../services/meliponarioClienteApi";
 import {
   obtenerImagenesRemotas,
 } from "../../services/meliponarioRemotePhotos";
-import {
-  listarProductosRequest,
-  obtenerFotosProductosRequest,
-} from "../../services/productosApi";
 import {
   styles,
 } from "./MeliponarioDetailScreen.styles";
@@ -106,12 +113,21 @@ function getLocation(item) {
 function SpeciesCard({ item }) {
   return (
     <View style={styles.speciesCard}>
-      <View style={styles.speciesIcon}>
-        <Ionicons
-          name="leaf-outline"
-          size={26}
-          color={GREEN}
-        />
+      <View style={[styles.speciesIcon, { overflow: "hidden" }]}>
+        {item.imagen ? (
+          <Image
+            source={{ uri: item.imagen }}
+            style={{ width: "100%", height: "100%" }}
+            resizeMode="cover"
+            accessibilityLabel={`Fotografía de ${item.nombre ?? "la especie"}`}
+          />
+        ) : (
+          <BeeIcon
+            name="abeja"
+            size={32}
+            color={GREEN}
+          />
+        )}
       </View>
 
       <View style={styles.speciesMain}>
@@ -134,11 +150,18 @@ function SpeciesCard({ item }) {
           </Text>
         )}
 
+        {/* Zumbido de la especie, si el administrador lo subió. */}
+        <AudioEspecie
+          uri={item.audio}
+          nombre={item.nombre ?? item.nombre_comun}
+          style={{ marginTop: 6, marginBottom: 4 }}
+        />
+
         <View style={styles.countsRow}>
           <View style={styles.countBox}>
-            <Ionicons
-              name="cube-outline"
-              size={18}
+            <BeeIcon
+              name="caja"
+              size={20}
               color={GREEN}
             />
 
@@ -158,15 +181,15 @@ function SpeciesCard({ item }) {
           </View>
 
           <View style={styles.countBox}>
-            <Ionicons
-              name="home-outline"
-              size={18}
+            <BeeIcon
+              name="jobon"
+              size={20}
               color="#AC7910"
             />
 
             <View style={styles.countTextWrap}>
               <Text style={styles.countLabel}>
-                Jobones
+                Hobones
               </Text>
 
               <Text style={styles.countValue}>
@@ -189,6 +212,7 @@ export default function MeliponarioDetailScreen({
   navigation,
 }) {
   const { user } = useAuth();
+  const insets = useSafeAreaInsets();
 
   const initial = route?.params?.meliponario ?? null;
 
@@ -202,8 +226,9 @@ export default function MeliponarioDetailScreen({
   // la ficha pública debe venir de la consulta autorizada del servidor.
   const [record, setRecord] = useState(user?.id ? initial : null);
   const [photos, setPhotos] = useState([]);
+  const [photoCaptions, setPhotoCaptions] = useState([]);
   const [productos, setProductos] = useState([]);
-  const [fotosProductos, setFotosProductos] = useState({});
+  const [especiesPublicas, setEspeciesPublicas] = useState([]);
   const [errorProductos, setErrorProductos] = useState("");
   const [loading, setLoading] = useState(!initial || !user?.id);
   const [refreshing, setRefreshing] = useState(false);
@@ -211,6 +236,13 @@ export default function MeliponarioDetailScreen({
   const [favorite, setFavorite] = useState(false);
   const [index, setIndex] = useState(0);
   const [galleryWidth, setGalleryWidth] = useState(0);
+
+  // Carrusel: avanza solo; se pausa mientras se desliza a mano,
+  // con la foto ampliada o si el usuario pidió reducir movimiento.
+  const [viewerOpen, setViewerOpen] = useState(false);
+  const [contactoAbierto, setContactoAbierto] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const [reduceMotion, setReduceMotion] = useState(false);
 
   const galleryRef = useRef(null);
 
@@ -222,8 +254,9 @@ export default function MeliponarioDetailScreen({
   useEffect(() => {
     setRecord(user?.id ? initial : null);
     setPhotos([]);
+    setPhotoCaptions([]);
     setProductos([]);
-    setFotosProductos({});
+    setEspeciesPublicas([]);
     setErrorProductos("");
     setIndex(0);
     setError("");
@@ -270,19 +303,24 @@ export default function MeliponarioDetailScreen({
               console.warn("DETALLE PRIVADO:", e?.message);
             }
           }
-          return getDetalleMeliponarioPublicoRequest(id);
+          // Todo lo que entrega la lista pública ya está publicado.
+          const publico = await getDetalleMeliponarioPublicoRequest(id);
+          return publico ? { visibilidad: "publico", ...publico } : publico;
         };
 
         const results = await Promise.allSettled([
           cargarDetalle(),
-          // Las fotos y productos actuales se administran por cuenta.
-          // Su publicación para visitantes requiere una API pública
-          // autorizada del equipo de backend.
-          user?.id ? obtenerImagenesRemotas(id) : Promise.resolve([]),
-          user?.id ? listarProductosRequest(id) : Promise.resolve([]),
+          // Fotos: listar_imagenes_meliponario también responde a
+          // visitantes para los meliponarios publicados.
+          // Productos: se administran por cuenta.
+          obtenerImagenesRemotas(id),
+          // Productos del catálogo (dueño o meliponario publicado).
+          listarProductosMeliponarioRequest(id),
           favoriteKey
             ? AsyncStorage.getItem(favoriteKey)
             : Promise.resolve(null),
+          // Especies de la ficha técnica aprobada (solo publicados).
+          listarEspeciesPublicasRequest(id),
         ]);
 
         if (!active) return;
@@ -326,10 +364,13 @@ export default function MeliponarioDetailScreen({
             ? results[1].value
             : [];
 
-          setPhotos(
-            items
-              .map((foto) => foto.uri)
-              .filter(Boolean)
+          const conUri = items.filter((foto) => foto?.uri);
+
+          setPhotos(conUri.map((foto) => foto.uri));
+
+          // Descripción opcional de cada foto (misma posición).
+          setPhotoCaptions(
+            conUri.map((foto) => String(foto.descripcion ?? "").trim())
           );
 
           setIndex(0);
@@ -345,23 +386,25 @@ export default function MeliponarioDetailScreen({
           );
 
           setPhotos([]);
+          setPhotoCaptions([]);
         }
 
         if (results[2].status === "fulfilled") {
           const lista = Array.isArray(results[2].value) ? results[2].value : [];
           setProductos(lista);
           setErrorProductos("");
-          const fotosMap = await obtenerFotosProductosRequest(lista);
-          if (active) setFotosProductos(fotosMap);
         } else {
           setProductos([]);
-          setFotosProductos({});
           setErrorProductos(results[2].reason?.message ?? "No se pudieron cargar los productos.");
         }
 
         if (!active) return;
         if (results[3].status === "fulfilled") {
           setFavorite(results[3].value === "1");
+        }
+
+        if (results[4].status === "fulfilled") {
+          setEspeciesPublicas(results[4].value ?? []);
         }
 
         setLoading(false);
@@ -416,30 +459,58 @@ export default function MeliponarioDetailScreen({
     }
   };
 
+  useEffect(() => {
+    AccessibilityInfo.isReduceMotionEnabled?.()
+      .then((v) => setReduceMotion(Boolean(v)))
+      .catch(() => {});
+  }, []);
+
+  // Avance automático cada 4 s. Se reinicia en cada cambio de foto,
+  // así un deslizamiento manual también reinicia la cuenta.
+  useEffect(() => {
+    if (
+      photos.length < 2 ||
+      galleryWidth <= 0 ||
+      viewerOpen ||
+      dragging ||
+      reduceMotion
+    ) {
+      return;
+    }
+
+    const t = setTimeout(() => {
+      goToPhoto((index + 1) % photos.length);
+    }, 4000);
+
+    return () => clearTimeout(t);
+  }, [index, photos.length, galleryWidth, viewerOpen, dragging, reduceMotion]);
+
   const status = useMemo(
     () => getStatus(record),
     [record]
   );
 
   const especies =
-    Array.isArray(record?.especies)
+    Array.isArray(record?.especies) && record.especies.length
       ? record.especies
-      : [];
+      : especiesPublicas;
 
   const location = getLocation(record);
 
-  const responsable = [
-    record?.responsable?.nombre,
-    record?.responsable?.apellidos,
-  ].filter(Boolean).join(" ");
+  const responsable =
+    [record?.responsable?.nombre, record?.responsable?.apellidos]
+      .filter(Boolean)
+      .join(" ") || record?.nombre_contacto || "";
 
-  // El teléfono privado del responsable nunca debe revelarse a visitantes.
+  // Solo el teléfono de contacto público (10 dígitos) que el dueño
+  // registró para el mapa; nunca el teléfono privado de su perfil.
   const phone = String(
-    user?.id === record?.responsable_principal_id ||
-    record?.autorizacion_contacto_publico === true
-      ? record?.responsable?.telefono ?? ""
-      : ""
+    record?.telefono_contacto ?? record?.telefono_contacto_publico ?? ""
   ).replace(/[^\d+]/g, "");
+
+  const estadoOperativo = record?.estado_operativo
+    ? infoEstadoOperativo(record.estado_operativo)
+    : null;
 
   const isOwner = Boolean(
     user?.id &&
@@ -466,42 +537,8 @@ export default function MeliponarioDetailScreen({
     Number.isFinite(latitude) &&
     Number.isFinite(longitude);
 
-  const mayShowExact =
-    isOwner ||
-    (
-      record?.visibilidad === "publico" &&
-      record?.autorizacion_ubicacion_exacta === true
-    );
-
-  // Actualmente la lista de productos se guarda localmente y se
-  // recupera solo para el propietario. El filtro también está listo
-  // para cuando el backend ofrezca productos públicos autorizados.
-  const puntosVenta = useMemo(() => {
-    const mapa = new Map();
-    for (const producto of productos) {
-      const autorizado = isOwner || (
-        record?.visibilidad === "publico" &&
-        producto.punto_venta_autoriza_ubicacion === true
-      );
-      if (!autorizado) continue;
-      const tieneInfo = producto.punto_venta_direccion ||
-        producto.punto_venta_referencias ||
-        producto.punto_venta_nombre ||
-        (producto.punto_venta_latitud != null && producto.punto_venta_longitud != null);
-      if (!tieneInfo) continue;
-      const key = [producto.punto_venta_tipo, producto.punto_venta_nombre,
-        producto.punto_venta_direccion, producto.punto_venta_latitud,
-        producto.punto_venta_longitud].map((v) => String(v ?? "")).join("|");
-      if (!mapa.has(key)) {
-        mapa.set(key, {
-          ...producto,
-          nombre_meliponario: record?.nombre,
-          visibilidad_meliponario: record?.visibilidad,
-        });
-      }
-    }
-    return [...mapa.values()];
-  }, [productos, isOwner, record?.nombre, record?.visibilidad]);
+  // Los meliponarios publicados exponen su ubicación en el mapa público.
+  const mayShowExact = isOwner || record?.visibilidad === "publico";
 
   const onShare = async () => {
     try {
@@ -570,14 +607,8 @@ export default function MeliponarioDetailScreen({
       return;
     }
 
-    try {
-      await Linking.openURL(`tel:${phone}`);
-    } catch {
-      aviso(
-        "Error",
-        "No se pudo abrir la aplicación de teléfono."
-      );
-    }
+    // La persona elige: llamada o WhatsApp.
+    setContactoAbierto(true);
   };
 
   if (loading && !record) {
@@ -627,7 +658,7 @@ export default function MeliponarioDetailScreen({
   return (
     <SafeAreaView
       style={styles.screen}
-      edges={["top"]}
+      edges={[]}
     >
       <ScrollView
         showsVerticalScrollIndicator={false}
@@ -650,25 +681,37 @@ export default function MeliponarioDetailScreen({
               showsHorizontalScrollIndicator={false}
               scrollEventThrottle={16}
               onScroll={onGalleryScroll}
+              onScrollBeginDrag={() => setDragging(true)}
+              onScrollEndDrag={() => setDragging(false)}
               onMomentumScrollEnd={onGalleryScroll}
             >
               {photos.map((uri, photoIndex) => (
-                <Image
+                <TouchableOpacity
                   key={`${photoIndex}-${uri}`}
-                  source={{ uri }}
-                  style={[
-                    styles.galleryImage,
-                    { width: galleryWidth || 1 },
-                  ]}
-                  resizeMode="cover"
-                />
+                  activeOpacity={0.9}
+                  onPress={() => {
+                    setIndex(photoIndex);
+                    setViewerOpen(true);
+                  }}
+                  accessibilityRole="imagebutton"
+                  accessibilityLabel={`Ampliar fotografía ${photoIndex + 1} de ${photos.length}`}
+                >
+                  <Image
+                    source={{ uri }}
+                    style={[
+                      styles.galleryImage,
+                      { width: galleryWidth || 1 },
+                    ]}
+                    resizeMode="cover"
+                  />
+                </TouchableOpacity>
               ))}
             </ScrollView>
           ) : (
             <View style={styles.noPhoto}>
-              <Ionicons
-                name="leaf-outline"
-                size={67}
+              <BeeIcon
+                name="jobon"
+                size={80}
                 color={GREEN}
               />
 
@@ -677,24 +720,34 @@ export default function MeliponarioDetailScreen({
               </Text>
 
               <Text style={styles.noPhotoCaption}>
-                Sin fotografías registradas en Supabase
+                Sin fotografías registradas
               </Text>
             </View>
           )}
 
           <TouchableOpacity
-            style={[styles.roundIcon, styles.backIcon]}
+            style={[styles.roundIcon, styles.backIcon, { top: insets.top + 10 }]}
             onPress={regresar}
+            accessibilityLabel="Regresar"
           >
             <Ionicons
-              name="chevron-back"
-              size={25}
+              name="arrow-back"
+              size={22}
               color={GREEN}
             />
           </TouchableOpacity>
 
+          {!!photoCaptions[index] && (
+            <View style={styles.photoCaption} pointerEvents="none">
+              <Text style={styles.photoCaptionText} numberOfLines={2}>
+                {photoCaptions[index]}
+              </Text>
+            </View>
+          )}
+
           {photos.length > 1 && (
             <View style={styles.dots}>
+              <View style={styles.dotsPill}>
               {photos.map((_, i) => (
                 <TouchableOpacity
                   key={i}
@@ -709,6 +762,7 @@ export default function MeliponarioDetailScreen({
                   />
                 </TouchableOpacity>
               ))}
+              </View>
             </View>
           )}
         </View>
@@ -769,11 +823,20 @@ export default function MeliponarioDetailScreen({
               </Text>
             </View>
 
+            {!!estadoOperativo && (
+              <View style={[styles.softBadge, { backgroundColor: `${estadoOperativo.color}1F` }]}>
+                <View style={[styles.statusDot, { backgroundColor: estadoOperativo.color }]} />
+                <Text style={[styles.softBadgeText, { color: estadoOperativo.color }]}>
+                  {estadoOperativo.label}
+                </Text>
+              </View>
+            )}
+
             {especies.length > 0 && (
               <View style={styles.softBadge}>
-                <Ionicons
-                  name="leaf-outline"
-                  size={14}
+                <BeeIcon
+                  name="abeja"
+                  size={15}
                   color={GREEN}
                 />
 
@@ -861,9 +924,9 @@ export default function MeliponarioDetailScreen({
                   styles.serviceActive,
               ]}
             >
-              <Ionicons
-                name="water-outline"
-                size={19}
+              <BeeIcon
+                name="gota"
+                size={22}
                 color={GREEN}
               />
 
@@ -880,9 +943,9 @@ export default function MeliponarioDetailScreen({
                   styles.serviceActive,
               ]}
             >
-              <Ionicons
-                name="people-outline"
-                size={19}
+              <BeeIcon
+                name="visita"
+                size={22}
                 color={GREEN}
               />
 
@@ -897,58 +960,52 @@ export default function MeliponarioDetailScreen({
             Productos disponibles
           </Text>
 
-          {!user?.id ? (
-            <Text style={styles.muted}>
-              Los productos públicos estarán disponibles cuando el backend
-              habilite su consulta para visitantes.
-            </Text>
-          ) : errorProductos ? (
+          {errorProductos ? (
             <Text style={styles.muted}>
               No fue posible cargar los productos: {errorProductos}
             </Text>
           ) : productos.length === 0 ? (
             <View style={styles.emptyBlock}>
-              <Ionicons name="cube-outline" size={26} color="#747A76" />
+              <BeeIcon name="frasco" size={30} color="#B07A00" />
               <Text style={styles.emptyBlockText}>
-                Todavía no hay productos registrados para este meliponario.
+                Este meliponario todavía no indica qué productos ofrece.
               </Text>
             </View>
-          ) : productos.map((producto) => (
-            <View
-              key={producto.id}
-              style={{ flexDirection: "row", padding: 12, borderRadius: 14,
-                backgroundColor: "#FFFFFF", marginBottom: 9, alignItems: "center", gap: 11 }}
-            >
-              {fotosProductos[String(producto.id)] ? (
-                <Image
-                  source={{ uri: fotosProductos[String(producto.id)] }}
-                  style={{ width: 58, height: 58, borderRadius: 10 }}
-                />
-              ) : (
-                <Ionicons name="cube-outline" size={25} color={GREEN} />
-              )}
-              <View style={{ flex: 1 }}>
-                <Text style={{ color: GREEN, fontWeight: "800", fontSize: 15 }}>
-                  {producto.nombre}
-                </Text>
-                <Text style={styles.muted}>{[producto.presentacion, producto.cantidad].filter(Boolean).join(" · ")}</Text>
-                <Text style={styles.muted}>{producto.disponibilidad}</Text>
-                <Text style={styles.muted}>
-                  {producto.punto_venta_tipo === "Punto de venta externo"
-                    ? producto.punto_venta_nombre : "Venta en el meliponario"}
-                </Text>
+          ) : productos.map((producto) => {
+            const disp = DISPONIBILIDAD_PRODUCTO[producto.estado] ?? DISPONIBILIDAD_PRODUCTO.disponible;
+            return (
+              <View
+                key={producto.relacion_id}
+                style={{ flexDirection: "row", padding: 10, borderRadius: 20,
+                  backgroundColor: "#FFFFFF", marginBottom: 10, alignItems: "center", gap: 12,
+                  boxShadow: "0px 4px 14px rgba(6, 73, 46, 0.10)" }}
+              >
+                {producto.foto ? (
+                  <Image
+                    source={{ uri: producto.foto }}
+                    style={{ width: 58, height: 58, borderRadius: 14 }}
+                  />
+                ) : (
+                  <View style={{ width: 58, height: 58, borderRadius: 14, backgroundColor: "#FFF6DF", alignItems: "center", justifyContent: "center" }}>
+                    <BeeIcon name="frasco" size={28} color="#B07A00" />
+                  </View>
+                )}
+                <View style={{ flex: 1 }}>
+                  <Text style={{ color: GREEN, fontWeight: "800", fontSize: 15 }}>
+                    {producto.nombre}
+                  </Text>
+                  {!!producto.descripcion && (
+                    <Text style={[styles.muted, { textAlign: "left", marginTop: 2 }]} numberOfLines={2}>
+                      {producto.descripcion}
+                    </Text>
+                  )}
+                  <View style={{ alignSelf: "flex-start", marginTop: 6, paddingHorizontal: 9, paddingVertical: 3, borderRadius: 10, backgroundColor: disp.fondo }}>
+                    <Text style={{ color: disp.color, fontSize: 11, fontWeight: "900" }}>{disp.label}</Text>
+                  </View>
+                </View>
               </View>
-            </View>
-          ))}
-
-          {puntosVenta.length > 0 && (
-            <View style={{ marginTop: 14 }}>
-              <Text style={styles.sectionTitle}>Dónde comprar</Text>
-              {puntosVenta.map((punto) => (
-                <PuntoVentaCard key={String(punto.id)} punto={punto} esPropietario={isOwner} />
-              ))}
-            </View>
-          )}
+            );
+          })}
 
           {record?.responsable_principal_id === user?.id && (
             <TouchableOpacity
@@ -979,7 +1036,7 @@ export default function MeliponarioDetailScreen({
         </View>
       </ScrollView>
 
-      <View style={styles.actions}>
+      <View style={[styles.actions, { bottom: insets.bottom + 12 }]}>
         <TouchableOpacity
           style={[
             styles.actionOutline,
@@ -1017,6 +1074,26 @@ export default function MeliponarioDetailScreen({
           </Text>
         </TouchableOpacity>
       </View>
+
+      {/* LLAMAR O WHATSAPP */}
+      <ContactarSheet
+        visible={contactoAbierto}
+        onClose={() => setContactoAbierto(false)}
+        telefono={phone}
+        nombre={record?.nombre}
+      />
+
+      {/* FOTO AMPLIADA */}
+      <PhotoViewer
+        visible={viewerOpen}
+        photos={photos}
+        captions={photoCaptions}
+        initialIndex={index}
+        onClose={(ultima) => {
+          setViewerOpen(false);
+          goToPhoto(ultima);
+        }}
+      />
     </SafeAreaView>
   );
 }

@@ -9,9 +9,10 @@ import { decode }
 import { supabase }
   from "../lib/supabase";
 
+import { MAX_FOTOS } from "../config/fotos";
 
-const BUCKET = "kaabmap-meliponarios";
-const MAX_FOTOS = 3;
+
+export const BUCKET = "kaabmap-meliponarios";
 
 
 /* =========================================
@@ -103,7 +104,7 @@ export async function obtenerImagenesRemotas(
    OBTENER BYTES DE LA FOTOGRAFÍA
 ========================================= */
 
-async function obtenerArrayBuffer(foto) {
+export async function obtenerArrayBuffer(foto) {
   if (!foto?.uri && !foto?.base64) {
     throw new Error(
       "La fotografía seleccionada no tiene URI ni datos binarios."
@@ -147,7 +148,7 @@ async function obtenerArrayBuffer(foto) {
    LEER RUTA DEVUELTA POR EL BACKEND
 ========================================= */
 
-function rutaDeReserva(reserva) {
+export function rutaDeReserva(reserva) {
   const obj =
     typeof reserva === "string"
       ? JSON.parse(reserva)
@@ -190,7 +191,7 @@ function rutaDeReserva(reserva) {
 
   if (bucket !== BUCKET) {
     throw new Error(
-      `El backend indicó un bucket distinto: ${bucket}`
+      "No se pudo guardar la fotografía. Inténtalo de nuevo."
     );
   }
 
@@ -250,8 +251,9 @@ export async function subirImagenRemota(
       p_tipo_mime:
         mimeType,
 
+      // Descripción breve y opcional escrita en el registro.
       p_descripcion:
-        foto.descripcion ?? null,
+        String(foto.descripcion ?? "").trim().slice(0, 120) || null,
     }
   );
 
@@ -283,10 +285,8 @@ export async function subirImagenRemota(
 
   if (uploadError) {
     throw new Error(
-      "Se reservó la fotografía, pero " +
-      "falló la subida a Storage: " +
-      uploadError.message +
-      ". Comprueba la reserva antes de reintentar."
+      "No se pudo subir la fotografía. " +
+      "Revisa tu conexión e inténtalo de nuevo."
     );
   }
 
@@ -304,7 +304,7 @@ export async function subirImagenRemota(
 
   if (!registro) {
     throw new Error(
-      "La imagen llegó a Storage, pero " +
+      "La fotografía se subió, pero " +
       "no se pudo confirmar su asociación " +
       "al meliponario."
     );
@@ -336,7 +336,7 @@ export async function subirImagenRemota(
 
 
 /* =========================================
-   SUBIR HASTA 3 FOTOGRAFÍAS
+   SUBIR HASTA MAX_FOTOS FOTOGRAFÍAS
 ========================================= */
 
 export async function subirFotosSeleccionadas(
@@ -353,7 +353,7 @@ export async function subirFotosSeleccionadas(
     seleccionadas.length > MAX_FOTOS
   ) {
     throw new Error(
-      "Solo puedes registrar hasta tres fotografías."
+      `Solo puedes registrar hasta ${MAX_FOTOS} fotografías.`
     );
   }
 
@@ -371,7 +371,7 @@ export async function subirFotosSeleccionadas(
     MAX_FOTOS
   ) {
     throw new Error(
-      `Ya tienes ${existentes.length} fotografías en Supabase. ` +
+      `Ya tienes ${existentes.length} fotografías guardadas. ` +
       `Solo puedes agregar ${Math.max(
         0,
         MAX_FOTOS - existentes.length
@@ -406,4 +406,32 @@ export async function subirFotosSeleccionadas(
   }
 
   return resultado;
+}
+
+/* =========================================
+   BORRAR UNA FOTOGRAFÍA DE UN BORRADOR
+   Primero el archivo (la política de Storage solo deja borrarlo
+   mientras existe su registro) y después el registro con
+   eliminar_imagen_meliponario (solo el dueño).
+========================================= */
+
+export async function eliminarImagenRemota(foto) {
+  const id = foto?.remoteId ?? foto?.id;
+  if (!id) return;
+
+  if (foto?.ruta_storage) {
+    const { error: storageError } = await supabase.storage
+      .from(BUCKET)
+      .remove([foto.ruta_storage]);
+
+    if (storageError) {
+      console.warn("No se borró el archivo de Storage:", storageError.message);
+    }
+  }
+
+  const { error } = await supabase.rpc("eliminar_imagen_meliponario", {
+    p_imagen_id: id,
+  });
+
+  if (error) throw error;
 }

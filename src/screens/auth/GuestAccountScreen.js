@@ -1,90 +1,103 @@
 import React from "react";
 import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
-import { COLORS } from "../../theme/colors";
+
+import AuthLayout from "../../components/AuthLayout";
+import PrimaryButton from "../../components/PrimaryButton";
+import BeeIcon from "../../components/BeeIcons";
+import { UI } from "../../components/ModernHeader";
 import { openLogin, openRegister } from "../../navigation/navigationRef";
 
-export default function GuestAccountScreen() {
-  return (
-    <SafeAreaView style={styles.screen} edges={["top"]}>
-      <View style={styles.card}>
-        <View style={styles.icon}>
-          <Ionicons name="person-outline" size={38} color={COLORS.primaryDark} />
-        </View>
-        <Text style={styles.title}>Tu cuenta de KaabMap</Text>
-        <Text style={styles.text}>
-          Puedes explorar el mapa sin registrarte. Inicia sesión para registrar un
-          meliponario, administrar tus productos o acceder a funciones de tu perfil.
-        </Text>
+const BENEFICIOS = [
+  ["jobon", "Registra tus meliponarios", "Hobones, cajas, especies y fotos."],
+  ["pin", "Aparece en el mapa", "Que otros conozcan tu meliponario."],
+  ["frasco", "Muestra tus productos", "Miel, propóleo, polen y más."],
+];
 
-        <TouchableOpacity style={styles.primary} onPress={() => openLogin()}>
-          <Text style={styles.primaryText}>Iniciar sesión</Text>
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.secondary} onPress={() => openRegister()}>
-          <Text style={styles.secondaryText}>Crear cuenta</Text>
-        </TouchableOpacity>
+export default function GuestAccountScreen({ navigation }) {
+  return (
+    <AuthLayout
+      title="Tu cuenta de KaabMap"
+      subtitle="Puedes explorar el mapa sin registrarte. Con una cuenta además puedes:"
+    >
+      <View style={styles.list}>
+        {BENEFICIOS.map(([icono, titulo, texto]) => (
+          <View key={titulo} style={styles.item}>
+            <View style={styles.icon}>
+              <BeeIcon name={icono} size={26} color={UI.action} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.itemTitle}>{titulo}</Text>
+              <Text style={styles.itemText}>{texto}</Text>
+            </View>
+          </View>
+        ))}
       </View>
-    </SafeAreaView>
+
+      <PrimaryButton
+        title="Iniciar sesión"
+        icon="log-in-outline"
+        onPress={() => openLogin()}
+      />
+      <PrimaryButton
+        title="Crear cuenta"
+        icon="person-add-outline"
+        outline
+        onPress={() => openRegister()}
+        style={{ marginTop: 10 }}
+      />
+
+      <TouchableOpacity
+        style={styles.ayuda}
+        onPress={() => navigation?.navigate("Help")}
+        accessibilityRole="button"
+      >
+        <Ionicons name="help-buoy-outline" size={18} color={UI.action} />
+        <Text style={styles.ayudaTexto}>Ayuda y soporte</Text>
+      </TouchableOpacity>
+    </AuthLayout>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: COLORS.cream,
-    padding: 20,
-    justifyContent: "center",
-  },
-  card: {
-    backgroundColor: COLORS.white,
-    borderRadius: 24,
-    padding: 24,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    alignItems: "center",
-  },
-  icon: {
-    width: 78,
-    height: 78,
-    borderRadius: 39,
-    backgroundColor: COLORS.primarySoft || "#E8F0E9",
+  ayuda: {
+    flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
+    gap: 8,
+    paddingVertical: 16,
+    marginTop: 6,
   },
-  title: {
-    color: COLORS.primaryDark,
-    fontSize: 23,
-    fontWeight: "900",
-    marginTop: 16,
-    textAlign: "center",
-  },
-  text: {
-    color: COLORS.gray,
-    fontSize: 14,
-    lineHeight: 21,
-    textAlign: "center",
-    marginTop: 9,
+  ayudaTexto: { color: UI.action, fontSize: 15, fontWeight: "800" },
+  list: {
+    gap: 10,
     marginBottom: 22,
   },
-  primary: {
-    width: "100%",
-    minHeight: 52,
-    borderRadius: 27,
-    backgroundColor: COLORS.primaryDark,
+  item: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    padding: 12,
+    borderRadius: 20,
+    backgroundColor: "white",
+    boxShadow: UI.shadow,
+  },
+  icon: {
+    width: 48,
+    height: 48,
+    borderRadius: 16,
+    backgroundColor: UI.soft,
     alignItems: "center",
     justifyContent: "center",
   },
-  primaryText: { color: COLORS.white, fontWeight: "900", fontSize: 15 },
-  secondary: {
-    width: "100%",
-    minHeight: 50,
-    borderRadius: 27,
-    borderWidth: 1,
-    borderColor: COLORS.primaryDark,
-    alignItems: "center",
-    justifyContent: "center",
-    marginTop: 10,
+  itemTitle: {
+    color: UI.text,
+    fontSize: 15,
+    fontWeight: "900",
   },
-  secondaryText: { color: COLORS.primaryDark, fontWeight: "900", fontSize: 15 },
+  itemText: {
+    color: UI.gray,
+    fontSize: 12,
+    marginTop: 2,
+  },
 });

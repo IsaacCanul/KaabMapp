@@ -70,7 +70,7 @@ export async function guardarBorradorRemoto(
     !meliponarioId
   ) {
     throw new Error(
-      "El backend no devolvió el ID del borrador. " +
+      "No se pudo confirmar el borrador. " +
       "Revisa Mis registros antes de intentar crearlo otra vez."
     );
   }

@@ -44,7 +44,8 @@ export async function getMyProfileRequest() {
       apellidos,
       telefono,
       activo,
-      rol_id
+      rol_id,
+      foto_perfil_storage
     `)
     .eq(
       "id",
@@ -100,6 +101,10 @@ export async function getMyProfileRequest() {
 
     activo:
       perfil.activo,
+
+    // Ruta de la foto en el bucket kaabmap-perfiles (o null).
+    fotoPerfilStorage:
+      perfil.foto_perfil_storage ?? null,
   };
 }
 

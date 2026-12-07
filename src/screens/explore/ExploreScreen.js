@@ -1,9 +1,4 @@
-
-import React, {
-  useCallback,
-  useMemo,
-  useState,
-} from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 
 import {
   ActivityIndicator,
@@ -16,29 +11,47 @@ import {
   View,
 } from "react-native";
 
-import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 
-import MeliponarioCard from "../../components/MeliponarioCard";
+import ModernHeader, { UI } from "../../components/ModernHeader";
+import MeliponarioListCard from "../../components/MeliponarioListCard";
+import BeeIcon from "../../components/BeeIcons";
+import { getMarkerCategory } from "../../components/kaabMarkerStyle";
 
 import {
   getMeliponariosPublicosRequest,
 } from "../../services/meliponariosPublicosApi";
-
-import { COLORS } from "../../theme/colors";
+import {
+  obtenerImagenesRemotas,
+} from "../../services/meliponarioRemotePhotos";
 
 function normalizar(valor) {
   return String(valor ?? "")
     .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[̀-ͯ]/g, "")
     .toLowerCase()
     .trim();
 }
 
+const ORDENES = [
+  { id: "nombre", label: "A–Z" },
+  { id: "municipio", label: "Municipio" },
+];
+
+const CATEGORIAS = [
+  { id: "todas", label: "Todos" },
+  { id: "miel", label: "Miel" },
+  { id: "visitas", label: "Visitas" },
+  { id: "ambos", label: "Ambos" },
+];
+
 export default function ExploreScreen({ navigation }) {
   const [busqueda, setBusqueda] = useState("");
+  const [categoria, setCategoria] = useState("todas");
+  const [orden, setOrden] = useState("nombre");
   const [meliponarios, setMeliponarios] = useState([]);
+  const [portadas, setPortadas] = useState({});
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
@@ -52,22 +65,12 @@ export default function ExploreScreen({ navigation }) {
         setError("");
 
         try {
-          const data =
-            await getMeliponariosPublicosRequest();
-
-          if (activo) {
-            setMeliponarios(
-              Array.isArray(data) ? data : []
-            );
-          }
+          const data = await getMeliponariosPublicosRequest();
+          if (activo) setMeliponarios(Array.isArray(data) ? data : []);
         } catch (e) {
           if (activo) {
             setMeliponarios([]);
-
-            setError(
-              e?.message ??
-              "No se pudieron cargar los meliponarios."
-            );
+            setError(e?.message ?? "No se pudieron cargar los meliponarios.");
           }
         } finally {
           if (activo) setCargando(false);
@@ -82,30 +85,60 @@ export default function ExploreScreen({ navigation }) {
     }, [revision])
   );
 
+  // Portadas: se piden en segundo plano y aparecen al llegar.
+  useEffect(() => {
+    let activo = true;
+
+    for (const item of meliponarios) {
+      const id = String(item.id ?? item.meliponario_id);
+      if (portadas[id] !== undefined) continue;
+
+      obtenerImagenesRemotas(id)
+        .then((fotos) => {
+          if (activo) {
+            setPortadas((p) => ({ ...p, [id]: fotos?.[0]?.uri ?? null }));
+          }
+        })
+        .catch(() => {
+          if (activo) setPortadas((p) => ({ ...p, [id]: null }));
+        });
+    }
+
+    return () => {
+      activo = false;
+    };
+  }, [meliponarios]);
+
   const resultados = useMemo(() => {
     const termino = normalizar(busqueda);
 
-    return meliponarios.filter((item) => {
+    const lista = meliponarios.filter((item) => {
       const especies = Array.isArray(item.especies)
         ? item.especies
             .map((e) =>
-              typeof e === "string"
-                ? e
-                : e?.nombre ?? e?.nombre_comun ?? ""
+              typeof e === "string" ? e : e?.nombre ?? e?.nombre_comun ?? ""
             )
             .join(" ")
         : "";
 
-      const contenido = normalizar([
-        item.nombre,
-        item.municipio,
-        item.localidad,
-        especies,
-      ].join(" "));
+      const contenido = normalizar(
+        [item.nombre, item.municipio, item.localidad, especies].join(" ")
+      );
 
-      return !termino || contenido.includes(termino);
+      if (termino && !contenido.includes(termino)) return false;
+      if (categoria !== "todas" && getMarkerCategory(item) !== categoria) {
+        return false;
+      }
+      return true;
     });
-  }, [meliponarios, busqueda]);
+
+    const clave = (i) =>
+      orden === "municipio"
+        ? `${i.municipio ?? ""} ${i.nombre ?? ""}`
+        : String(i.nombre ?? "");
+
+    return lista.sort((a, b) => clave(a).localeCompare(clave(b), "es"));
+  }, [meliponarios, busqueda, categoria, orden]);
 
   const abrirDetalle = (item) => {
     navigation.navigate("MeliponarioDetail", {
@@ -115,146 +148,259 @@ export default function ExploreScreen({ navigation }) {
   };
 
   return (
-    <SafeAreaView
-      style={styles.screen}
-      edges={["top"]}
-    >
+    <View style={styles.screen}>
       <FlatList
-        data={resultados}
-        keyExtractor={(item) =>
-          String(item.id ?? item.meliponario_id)
-        }
+        data={cargando ? [] : resultados}
+        keyExtractor={(item) => String(item.id ?? item.meliponario_id)}
         contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
         refreshControl={
           <RefreshControl
             refreshing={cargando && revision > 0}
-            onRefresh={() =>
-              setRevision((actual) => actual + 1)
-            }
+            onRefresh={() => setRevision((actual) => actual + 1)}
           />
         }
         renderItem={({ item }) => (
-          <MeliponarioCard
-            item={item}
-            onPress={() => abrirDetalle(item)}
-          />
+          <View style={styles.cardWrap}>
+            <MeliponarioListCard
+              item={item}
+              foto={portadas[String(item.id ?? item.meliponario_id)]}
+              onPress={() => abrirDetalle(item)}
+              chips={
+                item.informacion_tecnica_verificada
+                  ? [{ text: "Verificado", color: UI.action }]
+                  : []
+              }
+            />
+          </View>
         )}
         ListHeaderComponent={
           <>
-            <Text style={styles.title}>
-              Explorar meliponarios
-            </Text>
-
-            <Text style={styles.subtitle}>
-              Conoce los meliponarios de Yucatán
-              que han autorizado su publicación.
-            </Text>
+            <ModernHeader
+              eyebrow="DESCUBRE"
+              title="Explorar meliponarios"
+              subtitle="Meliponarios de Yucatán con su ficha técnica aprobada."
+              overlap
+            />
 
             <View style={styles.search}>
-              <Ionicons
-                name="search-outline"
-                size={20}
-                color={COLORS.primary}
-              />
+              <Ionicons name="search-outline" size={21} color={UI.green} />
 
               <TextInput
                 value={busqueda}
                 onChangeText={setBusqueda}
-                placeholder="Nombre, localidad o municipio"
-                placeholderTextColor={COLORS.gray2}
+                placeholder="Nombre, localidad, municipio o especie"
+                placeholderTextColor={UI.gray}
                 style={styles.input}
+                returnKeyType="search"
               />
 
-              <TouchableOpacity
-                onPress={() =>
-                  setRevision((actual) => actual + 1)
-                }
-              >
-                <Ionicons
-                  name="refresh-outline"
-                  size={22}
-                  color={COLORS.primary}
-                />
-              </TouchableOpacity>
+              {busqueda ? (
+                <TouchableOpacity
+                  onPress={() => setBusqueda("")}
+                  accessibilityLabel="Borrar búsqueda"
+                  hitSlop={8}
+                >
+                  <Ionicons name="close-circle" size={20} color={UI.gray} />
+                </TouchableOpacity>
+              ) : (
+                <TouchableOpacity
+                  onPress={() => setRevision((actual) => actual + 1)}
+                  accessibilityLabel="Actualizar"
+                  hitSlop={8}
+                >
+                  <Ionicons name="refresh" size={20} color={UI.green} />
+                </TouchableOpacity>
+              )}
+            </View>
+
+            {/* CATEGORÍAS */}
+            <View style={styles.segment}>
+              {CATEGORIAS.map((c) => {
+                const activo = categoria === c.id;
+                return (
+                  <TouchableOpacity
+                    key={c.id}
+                    style={[styles.segmentItem, activo && styles.segmentActive]}
+                    onPress={() => setCategoria(c.id)}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: activo }}
+                  >
+                    <Text
+                      style={[styles.segmentText, activo && styles.segmentTextActive]}
+                      numberOfLines={1}
+                    >
+                      {c.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
+            <View style={styles.listHead}>
+              <Text style={styles.section}>
+                {cargando ? "Cargando…" : `${resultados.length} meliponarios`}
+              </Text>
+
+              <View style={styles.sort}>
+                <Ionicons name="swap-vertical" size={15} color={UI.gray} />
+                {ORDENES.map((o) => (
+                  <TouchableOpacity
+                    key={o.id}
+                    onPress={() => setOrden(o.id)}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: orden === o.id }}
+                  >
+                    <Text
+                      style={[styles.sortText, orden === o.id && styles.sortActive]}
+                    >
+                      {o.label}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
             </View>
 
             {cargando && (
-              <ActivityIndicator
-                color={COLORS.primary}
-                style={{ marginBottom: 20 }}
-              />
+              <ActivityIndicator color={UI.green} style={{ marginVertical: 24 }} />
             )}
 
             {!!error && (
-              <Text style={styles.error}>
-                {error}
-              </Text>
+              <View style={styles.error}>
+                <Ionicons name="alert-circle-outline" size={18} color="#A33232" />
+                <Text style={styles.errorText}>{error}</Text>
+              </View>
             )}
           </>
         }
         ListEmptyComponent={
           !cargando && !error ? (
-            <Text style={styles.empty}>
-              No se encontraron meliponarios
-              públicos con esta búsqueda.
-            </Text>
+            <View style={styles.empty}>
+              <BeeIcon name="abeja" size={44} color={UI.gray} />
+              <Text style={styles.emptyTitle}>Sin resultados</Text>
+              <Text style={styles.emptyText}>
+                No encontramos meliponarios públicos con esta búsqueda.
+              </Text>
+            </View>
           ) : null
         }
       />
-    </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: COLORS.cream,
+    backgroundColor: UI.cream,
   },
-
   content: {
-    padding: 18,
-    paddingBottom: 40,
+    paddingBottom: 110,
   },
-
-  title: {
-    color: COLORS.primaryDark,
-    fontSize: 30,
-    fontWeight: "900",
-  },
-
-  subtitle: {
-    color: COLORS.gray,
-    marginTop: 6,
-    marginBottom: 16,
-  },
-
   search: {
-    height: 50,
-    borderRadius: 15,
-    backgroundColor: COLORS.white,
-    borderWidth: 1,
-    borderColor: COLORS.border,
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 13,
-    marginBottom: 20,
+    gap: 10,
+    marginHorizontal: 20,
+    marginTop: -27,
+    height: 54,
+    paddingHorizontal: 18,
+    borderRadius: 27,
+    backgroundColor: "white",
+    boxShadow: UI.shadowStrong,
   },
-
   input: {
     flex: 1,
-    marginLeft: 8,
-    color: COLORS.text,
+    minWidth: 0,
+    fontSize: 15,
+    color: UI.text,
   },
-
+  segment: {
+    flexDirection: "row",
+    gap: 4,
+    marginHorizontal: 20,
+    marginTop: 16,
+    padding: 4,
+    borderRadius: 18,
+    backgroundColor: "#EFECE2",
+  },
+  segmentItem: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    height: 36,
+    paddingHorizontal: 4,
+    borderRadius: 14,
+  },
+  segmentActive: {
+    backgroundColor: "white",
+    boxShadow: UI.shadow,
+  },
+  segmentText: {
+    color: UI.gray,
+    fontSize: 12,
+    fontWeight: "800",
+  },
+  segmentTextActive: {
+    color: UI.green,
+  },
+  listHead: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginHorizontal: 20,
+    marginTop: 22,
+    marginBottom: 12,
+  },
+  section: {
+    color: UI.green,
+    fontSize: 20,
+    fontWeight: "900",
+  },
+  sort: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  sortText: {
+    color: UI.gray,
+    fontSize: 13,
+    fontWeight: "700",
+  },
+  sortActive: {
+    color: UI.action,
+    fontWeight: "900",
+    textDecorationLine: "underline",
+  },
+  cardWrap: {
+    marginHorizontal: 20,
+  },
   error: {
-    color: "#B42318",
-    marginBottom: 16,
-    lineHeight: 21,
+    flexDirection: "row",
+    gap: 8,
+    marginHorizontal: 20,
+    padding: 14,
+    borderRadius: 16,
+    backgroundColor: "#FFF0F0",
   },
-
+  errorText: {
+    flex: 1,
+    color: "#A33232",
+    lineHeight: 19,
+  },
   empty: {
-    color: COLORS.gray,
+    alignItems: "center",
+    gap: 6,
+    padding: 32,
+  },
+  emptyTitle: {
+    color: UI.green,
+    fontSize: 17,
+    fontWeight: "900",
+  },
+  emptyText: {
+    color: UI.gray,
     textAlign: "center",
-    marginTop: 24,
   },
 });

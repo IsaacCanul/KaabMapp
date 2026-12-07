@@ -14,15 +14,23 @@
     "@supabase/supabase-js": "^2.118.0",
     "base64-arraybuffer": "^1.0.2",
     "expo": "^58.0.19",
+    "expo-asset": "~58.0.21",
+    "expo-audio": "~58.0.12",
+    "expo-constants": "~58.0.15",
     "expo-crypto": "~58.0.7",
     "expo-dev-client": "~58.0.15",
+    "expo-device": "~58.0.5",
     "expo-file-system": "~58.0.13",
     "expo-font": "~58.0.10",
     "expo-image-manipulator": "~58.0.15",
     "expo-image-picker": "~58.0.10",
+    "expo-intent-launcher": "~58.0.3",
     "expo-linking": "~58.0.14",
     "expo-location": "~58.0.19",
+    "expo-notifications": "~58.1.8",
+    "expo-print": "~58.0.9",
     "expo-secure-store": "~58.0.2",
+    "expo-sharing": "~58.0.24",
     "expo-speech": "~58.0.3",
     "expo-status-bar": "~58.0.4",
     "leaflet": "^1.9.4",
@@ -45,5 +53,9 @@
     "ios": "expo start --ios",
     "web": "expo start --web"
   },
-  "private": true
+  "private": true,
+  "devDependencies": {
+    "pmtiles": "^3.2.1",
+    "protomaps-leaflet": "^5.1.0"
+  }
 }

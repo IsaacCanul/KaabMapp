@@ -32,7 +32,7 @@ export const styles =
         18,
 
       borderWidth:
-        1,
+        0,
 
       borderColor:
         COLORS.border,
@@ -42,7 +42,8 @@ export const styles =
 
       marginBottom:
         12,
-    },
+    boxShadow: "0px 4px 14px rgba(6, 73, 46, 0.10)",
+  },
 
 
     heading: {

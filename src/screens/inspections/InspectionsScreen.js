@@ -1,5 +1,6 @@
 import React, {
   useCallback,
+  useEffect,
   useMemo,
   useState,
 } from "react";
@@ -15,22 +16,27 @@ import {
   View,
 } from "react-native";
 
-import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 
-import { getMisVisitasTecnicasAsignadasRequest } from "../../services/visitasTecnicasApi";
 import {
   getBandejaSolicitudesTerritorialesRequest,
   getMisZonasActivasRequest,
 } from "../../services/territorialApi";
-import { getMisInspeccionesPorRealizarRequest } from "../../services/fichaTecnicaApi";
+import {
+  TIPOS_VISITA,
+  formatearProgramacion,
+  getMisVisitasAsignadasRequest,
+  ventanaFormulario,
+} from "../../services/fichaTecnicaApi";
 import {
   COLORS,
   estadoInfo,
   formatearFecha,
   idCorto,
 } from "./inspectionsShared";
+import ModernHeader, { UI } from "../../components/ModernHeader";
+import BeeIcon, { HexDot } from "../../components/BeeIcons";
 
 
 function normalizar(texto) {
@@ -43,155 +49,286 @@ function normalizar(texto) {
 
 
 /* =========================================
-   CONTADOR
+   PIEZAS DE INTERFAZ
 ========================================= */
 
-function Contador({ titulo, valor, activo }) {
+function Contador({ titulo, valor, color }) {
   return (
-    <View style={[styles.stat, activo && styles.statActive]}>
-      <Text style={styles.statLabel}>{titulo}</Text>
-      <Text style={styles.statValue}>{valor}</Text>
+    <View style={styles.stat}>
+      <View style={styles.statTop}>
+        <HexDot color={color} size={11} />
+        <Text style={styles.statValue}>{valor}</Text>
+      </View>
+      <Text style={styles.statLabel} numberOfLines={1}>
+        {titulo}
+      </Text>
+    </View>
+  );
+}
+
+function Etiqueta({ texto, bg, fg }) {
+  return (
+    <View style={[styles.badge, { backgroundColor: bg }]}>
+      <HexDot color={fg} size={8} />
+      <Text style={[styles.badgeText, { color: fg }]} numberOfLines={1}>
+        {texto}
+      </Text>
+    </View>
+  );
+}
+
+function Vacio({ icono = "abeja", titulo, texto }) {
+  return (
+    <View style={styles.empty}>
+      <View style={styles.emptyIcon}>
+        <BeeIcon name={icono} size={34} color={UI.action} />
+      </View>
+      <Text style={styles.emptyTitle}>{titulo}</Text>
+      <Text style={styles.emptyText}>{texto}</Text>
+    </View>
+  );
+}
+
+function Aviso({ texto }) {
+  return (
+    <View style={styles.errorBox}>
+      <Ionicons name="alert-circle-outline" size={20} color={COLORS.red} />
+      <Text style={styles.errorText}>{texto}</Text>
     </View>
   );
 }
 
 
 /* =========================================
-   TARJETA DE SOLICITUD
+   TARJETA DE SOLICITUD DE REGISTRO
 ========================================= */
 
 function TarjetaSolicitud({ solicitud, onLeer }) {
   const estado = estadoInfo(solicitud.estado);
 
   return (
-    <View style={styles.card}>
-      <View style={[styles.badge, { backgroundColor: estado.bg }]}>
-        <Text style={[styles.badgeText, { color: estado.fg }]}>
-          {estado.titulo}
-        </Text>
-      </View>
-
-      <Text style={styles.cardTitle}>
-        {solicitud.nombre_meliponario || "Meliponario sin nombre"}
-      </Text>
-
-      <Text style={styles.cardSubtitle}>
-        {solicitud.localidad_nombre || "Localidad no disponible"}
-      </Text>
-
-      <Text style={styles.cardMeta}>
-        {idCorto(solicitud.solicitud_id)} ·{" "}
-        {formatearFecha(solicitud.fecha_envio)}
-      </Text>
-
-      <TouchableOpacity
-        style={styles.outlineButton}
-        onPress={onLeer}
-        accessibilityRole="button"
-      >
-        <Text style={styles.outlineButtonText}>Leer ficha</Text>
-      </TouchableOpacity>
-    </View>
-  );
-}
-
-
-/* =========================================
-   TARJETA DE INSPECCIÓN PRESENCIAL
-========================================= */
-
-function TarjetaInspeccion({ item, onAbrir }) {
-  const hecha = Boolean(item.ficha_id);
-
-  return (
-    <View style={styles.card}>
-      <View
-        style={[
-          styles.badge,
-          { backgroundColor: hecha ? "#E5F3DF" : "#FFF0CE" },
-        ]}
-      >
-        <Text style={[styles.badgeText, { color: hecha ? "#257849" : "#926000" }]}>
-          {hecha
-            ? `Ficha enviada · ${formatearFecha(item.fecha_inspeccion)}`
-            : "Inspección pendiente"}
-        </Text>
-      </View>
-
-      <Text style={styles.cardTitle}>
-        {item.nombre_meliponario || "Meliponario sin nombre"}
-      </Text>
-
-      <Text style={styles.cardSubtitle}>
-        {item.localidad_nombre || "Localidad no disponible"} · Aprobado el{" "}
-        {formatearFecha(item.fecha_aprobacion)}
-      </Text>
-
-      <TouchableOpacity
-        style={[styles.outlineButton, !hecha && styles.fillButton]}
-        onPress={onAbrir}
-        accessibilityRole="button"
-      >
-        <Text style={[styles.outlineButtonText, !hecha && { color: COLORS.white }]}>
-          {hecha ? "Ver o editar ficha técnica" : "Llenar ficha técnica"}
-        </Text>
-      </TouchableOpacity>
-    </View>
-  );
-}
-
-
-/* =========================================
-   TARJETA DE VISITA TÉCNICA
-========================================= */
-
-function TarjetaVisita({ visita }) {
-  return (
-    <View style={styles.card}>
-      <View style={styles.cardHeader}>
-        <View style={styles.iconBox}>
-          <Ionicons name="clipboard-outline" size={22} color={COLORS.green} />
+    <TouchableOpacity
+      style={styles.card}
+      onPress={onLeer}
+      activeOpacity={0.85}
+      accessibilityRole="button"
+      accessibilityLabel={`Leer ficha de ${solicitud.nombre_meliponario || "meliponario"}`}
+    >
+      <View style={styles.cardRow}>
+        <View style={styles.cardIcon}>
+          <BeeIcon name="jobon" size={28} color={UI.action} />
         </View>
 
-        <View style={{ flex: 1 }}>
-          <Text style={styles.cardTitle}>
+        <View style={styles.cardBody}>
+          <Text style={styles.cardTitle} numberOfLines={1}>
+            {solicitud.nombre_meliponario || "Meliponario sin nombre"}
+          </Text>
+          <View style={styles.metaRow}>
+            <BeeIcon name="pin" size={13} color={UI.gray} />
+            <Text style={styles.cardSubtitle} numberOfLines={1}>
+              {solicitud.localidad_nombre || "Localidad no disponible"}
+            </Text>
+          </View>
+          <Text style={styles.cardMeta}>
+            #{idCorto(solicitud.solicitud_id)} · {formatearFecha(solicitud.fecha_envio)}
+          </Text>
+        </View>
+
+        <View style={styles.arrow}>
+          <Ionicons name="chevron-forward" size={18} color={UI.action} />
+        </View>
+      </View>
+
+      <View style={styles.cardFooter}>
+        <Etiqueta texto={estado.titulo} bg={estado.bg} fg={estado.fg} />
+        <Text style={styles.cardLink}>Leer ficha</Text>
+      </View>
+    </TouchableOpacity>
+  );
+}
+
+
+
+
+/* =========================================
+   TARJETA DE MELIPONARIO ASIGNADO
+   El coordinador de campo asigna el meliponario (sin fecha).
+   El trabajador programa el día y la hora opcional, y en el
+   lugar llena el formulario técnico.
+========================================= */
+
+function TarjetaAsignado({ visita, onIniciar, onProgramar }) {
+  const estado = visita.estado_formulario; // null | borrador | enviada | en_revision | correccion | aprobada
+  const enviada = estado === "enviada" || estado === "en_revision";
+  const devuelta = estado === "correccion";
+  const aprobada = estado === "aprobada";
+  const borrador = estado === "borrador";
+
+  const etiqueta = aprobada
+    ? ["Ficha aprobada", "#E5F3DF", "#257849"]
+    : devuelta
+      ? ["Ficha devuelta para corregir", "#FCE9E7", "#B42318"]
+      : estado === "en_revision"
+        ? ["El coordinador la está revisando", "#E7F0FB", "#1F5FAD"]
+        : enviada
+          ? ["Ficha enviada · en validación", "#E7F0FB", "#1F5FAD"]
+          : borrador
+            ? ["Borrador guardado", "#FFF0CE", "#926000"]
+            : ["Por capturar", "#FFF0CE", "#926000"];
+
+  const principal = !enviada && !aprobada;
+
+  // El llenado solo se habilita el día y la hora acordados.
+  const ventana = ventanaFormulario(visita);
+  const bloqueada = (!estado || borrador) && !ventana.abierta;
+
+  return (
+    <View style={[styles.card, devuelta && styles.cardAlert]}>
+      <View style={styles.cardRow}>
+        <View style={styles.cardIcon}>
+          <BeeIcon name="caja" size={28} color={UI.action} />
+        </View>
+
+        <View style={styles.cardBody}>
+          <Text style={styles.cardTitle} numberOfLines={1}>
             {visita.nombre_meliponario || "Meliponario sin nombre"}
           </Text>
-
-          <Text style={styles.cardSubtitle}>
-            {visita.localidad_nombre || "Localidad no disponible"} ·{" "}
-            {formatearFecha(visita.fecha_asignacion)}
+          <View style={styles.metaRow}>
+            <BeeIcon name="pin" size={13} color={UI.gray} />
+            <Text style={styles.cardSubtitle} numberOfLines={1}>
+              {visita.localidad_nombre || "Localidad no disponible"}
+            </Text>
+          </View>
+          <Text style={styles.cardMeta}>
+            Asignado el {formatearFecha(visita.fecha_asignacion)}
           </Text>
         </View>
       </View>
 
-      <View style={styles.motivoBox}>
-        <Text style={styles.motivoLabel}>Motivo de la visita</Text>
-        <Text style={styles.motivoText}>
-          {visita.motivo_asignacion || "No se especificó un motivo."}
-        </Text>
+      <View style={styles.chipsRow}>
+        <Etiqueta texto={etiqueta[0]} bg={etiqueta[1]} fg={etiqueta[2]} />
+        <View style={styles.tipoVisita}>
+          <Text style={styles.tipoVisitaText}>
+            {TIPOS_VISITA[visita.tipo_visita] ?? "Visita técnica"}
+          </Text>
+        </View>
       </View>
+
+      {/* PROGRAMACIÓN DE LA VISITA */}
+      <View style={[styles.programa, !visita.fecha_programada && styles.programaPendiente]}>
+        <BeeIcon
+          name="visita"
+          size={18}
+          color={visita.fecha_programada ? UI.action : "#926000"}
+        />
+        <Text
+          style={[styles.programaText, !visita.fecha_programada && { color: "#926000" }]}
+          numberOfLines={2}
+        >
+          {visita.fecha_programada
+            ? formatearProgramacion(visita.fecha_programada, visita.hora_programada)
+            : "Visita sin programar"}
+        </Text>
+        {!aprobada && !enviada && (
+          <TouchableOpacity
+            onPress={onProgramar}
+            accessibilityRole="button"
+            hitSlop={8}
+            style={styles.programaBoton}
+          >
+            <Text style={styles.programaBotonText}>
+              {visita.fecha_programada ? "Cambiar" : "Programar visita"}
+            </Text>
+          </TouchableOpacity>
+        )}
+      </View>
+
+      {!!visita.motivo_asignacion && (
+        <View style={styles.motivoBox}>
+          <Text style={styles.motivoLabel}>Indicaciones del coordinador</Text>
+          <Text style={styles.motivoText}>{visita.motivo_asignacion}</Text>
+        </View>
+      )}
+
+      {devuelta && !!visita.comentario_coordinador && (
+        <View style={[styles.motivoBox, { backgroundColor: "#FCE9E7" }]}>
+          <Text style={[styles.motivoLabel, { color: "#B42318" }]}>
+            Lo que pidió corregir el coordinador
+          </Text>
+          <Text style={styles.motivoText}>{visita.comentario_coordinador}</Text>
+        </View>
+      )}
+
+      {bloqueada && (
+        <View style={styles.bloqueo}>
+          <Ionicons name="time-outline" size={17} color="#926000" />
+          <Text style={styles.bloqueoText}>{ventana.razon}</Text>
+        </View>
+      )}
+
+      <TouchableOpacity
+        style={[
+          styles.button,
+          principal ? styles.buttonFill : styles.buttonSoft,
+          bloqueada && styles.buttonOff,
+        ]}
+        onPress={onIniciar}
+        disabled={bloqueada}
+        accessibilityRole="button"
+        accessibilityState={{ disabled: bloqueada }}
+      >
+        <BeeIcon
+          name={enviada || aprobada ? "lupa" : "abeja"}
+          size={18}
+          color={principal ? "white" : UI.action}
+        />
+        <Text style={[styles.buttonText, principal && { color: "white" }]}>
+          {aprobada || enviada
+            ? "Ver ficha técnica"
+            : devuelta
+              ? "Corregir y reenviar ficha"
+              : borrador
+                ? "Continuar el formulario técnico"
+                : "Iniciar formulario técnico"}
+        </Text>
+      </TouchableOpacity>
     </View>
   );
 }
 
 
 /* =========================================
-   PANTALLA MIS INSPECCIONES
+   PANTALLA REVISIONES (TRABAJADOR DE CAMPO)
+   Dos apartados:
+   1. Solicitudes: revisar los registros básicos de su zona
+      (aprobar, pedir corrección o rechazar).
+   2. Asignados: visitas que el coordinador de campo le asignó;
+      en el lugar llena y envía el formulario técnico.
 ========================================= */
 
-export default function InspectionsScreen({ navigation }) {
+export default function InspectionsScreen({ navigation, route }) {
+  const APARTADOS = ["bandeja", "asignados"];
+  const [apartado, setApartado] = useState(
+    APARTADOS.includes(route?.params?.apartado) ? route.params.apartado : "bandeja"
+  );
   const [zonas, setZonas] = useState([]);
   const [solicitudes, setSolicitudes] = useState([]);
   const [visitas, setVisitas] = useState([]);
-  const [inspecciones, setInspecciones] = useState([]);
-  const [errorInspecciones, setErrorInspecciones] = useState("");
+  const [errorVisitas, setErrorVisitas] = useState("");
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
-  const [busqueda, setBusqueda] = useState("");
   const [filtro, setFiltro] = useState("");
   const [revision, setRevision] = useState(0);
+  const [grupo, setGrupo] = useState("todas");
+
+  // Una notificación puede abrir directo un apartado.
+  useEffect(() => {
+    const pedido = route?.params?.apartado;
+    // «visitas» era el nombre anterior de «asignados».
+    if (pedido === "visitas") setApartado("asignados");
+    else if (APARTADOS.includes(pedido)) setApartado(pedido);
+  }, [route?.params?.apartado]);
 
   useFocusEffect(
     useCallback(() => {
@@ -201,27 +338,16 @@ export default function InspectionsScreen({ navigation }) {
         setLoading(true);
         setError("");
 
-        // Cada sección se carga por separado: si una falla,
-        // las demás se siguen mostrando.
-        const [zonasRes, bandejaRes, visitasRes, inspeccionesRes] =
+        // Cada apartado se carga por separado: si uno falla,
+        // el otro se sigue mostrando.
+        const [zonasRes, bandejaRes, visitasRes] =
           await Promise.allSettled([
             getMisZonasActivasRequest(),
             getBandejaSolicitudesTerritorialesRequest(),
-            getMisVisitasTecnicasAsignadasRequest(),
-            getMisInspeccionesPorRealizarRequest(),
+            getMisVisitasAsignadasRequest(),
           ]);
 
         if (!activo) return;
-
-        setInspecciones(
-          inspeccionesRes.status === "fulfilled" ? inspeccionesRes.value : []
-        );
-        setErrorInspecciones(
-          inspeccionesRes.status === "rejected"
-            ? inspeccionesRes.reason?.message ??
-                "No se pudieron consultar las inspecciones."
-            : ""
-        );
 
         setZonas(zonasRes.status === "fulfilled" ? zonasRes.value : []);
         setSolicitudes(
@@ -229,18 +355,22 @@ export default function InspectionsScreen({ navigation }) {
             ? bandejaRes.value
             : []
         );
-        setVisitas(
-          visitasRes.status === "fulfilled" && Array.isArray(visitasRes.value)
-            ? visitasRes.value
-            : []
+        setError(
+          bandejaRes.status === "rejected"
+            ? bandejaRes.reason?.message ??
+                "No se pudo consultar la bandeja de solicitudes."
+            : ""
         );
 
-        if (bandejaRes.status === "rejected") {
-          setError(
-            bandejaRes.reason?.message ??
-              "No se pudo consultar la bandeja de solicitudes."
-          );
-        }
+        setVisitas(
+          visitasRes.status === "fulfilled" ? visitasRes.value.visitas : []
+        );
+        setErrorVisitas(
+          visitasRes.status === "rejected"
+            ? visitasRes.reason?.message ??
+                "No se pudieron consultar tus meliponarios asignados."
+            : ""
+        );
 
         setLoading(false);
         setRefreshing(false);
@@ -288,15 +418,60 @@ export default function InspectionsScreen({ navigation }) {
     );
   }, [solicitudes, filtro]);
 
-  const abrirFicha = (solicitud) => {
-    navigation.navigate("SolicitudFicha", { solicitud });
-  };
+  // Pendientes: sin ficha o con ficha devuelta por el coordinador.
+  const visitasPendientes = visitas.filter(
+    (v) => !v.ficha_id || v.estado_ficha === "devuelta"
+  ).length;
+
+  // Primero las devueltas, luego las por capturar y al final las enviadas.
+  const orden = (v) =>
+    v.estado_ficha === "devuelta"
+      ? 0
+      : !v.ficha_id
+        ? 1
+        : 2;
+
+  // Grupos de la bandeja del trabajador.
+  const grupoDe = (v) =>
+    v.estado_ficha === "devuelta"
+      ? "correcciones"
+      : !v.fecha_programada
+        ? "por_programar"
+        : "programadas";
+
+  const GRUPOS = [
+    ["todas", "Todas"],
+    ["por_programar", "Por programar"],
+    ["programadas", "Programadas"],
+    ["correcciones", "Con correcciones"],
+  ];
+
+  const cuentaGrupo = (g) =>
+    g === "todas" ? visitas.length : visitas.filter((v) => grupoDe(v) === g).length;
+
+  // Programadas en orden cronológico; las demás por prioridad.
+  const ordenadas = [...visitas]
+    .filter((v) => grupo === "todas" || grupoDe(v) === grupo)
+    .sort((x, y) =>
+      grupo === "programadas"
+        ? `${x.fecha_programada} ${x.hora_programada ?? "99"}`.localeCompare(
+            `${y.fecha_programada} ${y.hora_programada ?? "99"}`
+          )
+        : orden(x) - orden(y)
+    );
+
+  const textoZonas = zonas.length
+    ? zonas.map((z) => z.nombre).join(", ")
+    : loading
+      ? "Cargando zonas…"
+      : "Sin zonas activas";
 
   return (
-    <SafeAreaView style={styles.screen} edges={["top"]}>
+    <View style={styles.screen}>
       <ScrollView
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -308,159 +483,200 @@ export default function InspectionsScreen({ navigation }) {
       >
         {/* ENCABEZADO */}
 
-        <Text style={styles.kicker}>TRABAJO DE CAMPO</Text>
-
-        <View style={styles.headerRow}>
-          <Text style={styles.title}>Solicitudes de mis zonas</Text>
-
-          <TouchableOpacity
-            style={styles.refreshButton}
-            onPress={actualizar}
-            disabled={loading}
-            accessibilityLabel="Actualizar bandeja"
-          >
-            <Ionicons name="refresh-outline" size={22} color={COLORS.green} />
-          </TouchableOpacity>
-        </View>
-
-        <Text style={styles.subtitle}>
-          Consulta las solicitudes de las zonas que el administrador
-          asignó a tu cuenta.
-        </Text>
-
-        {/* ZONAS */}
-
-        <View style={styles.zonasBox}>
-          <Text style={styles.zonasTitle}>Tus zonas activas</Text>
-          <Text style={styles.zonasText}>
-            {zonas.length
-              ? zonas.map((z) => z.nombre).join(", ")
-              : loading
-                ? "Cargando..."
-                : "No tienes zonas activas asignadas."}
-          </Text>
-        </View>
-
-        {/* CONTADORES */}
-
-        <View style={styles.stats}>
-          <Contador titulo="Pendientes" valor={conteo.pendientes} activo />
-          <Contador titulo="En corrección" valor={conteo.correccion} />
-          <Contador titulo="Aprobadas" valor={conteo.aprobadas} />
-          <Contador titulo="Rechazadas" valor={conteo.rechazadas} />
-        </View>
-
-        {/* INSPECCIONES PRESENCIALES */}
-
-        {!loading && (inspecciones.length > 0 || !!errorInspecciones) && (
-          <>
-            <Text style={styles.section}>Inspecciones por realizar</Text>
-            <Text style={styles.subtitle}>
-              Meliponarios que aprobaste. Visítalos y llena su ficha técnica.
+        <ModernHeader
+          eyebrow="TRABAJO DE CAMPO"
+          title="Revisiones"
+          actions={[
+            { icon: "refresh", label: "Actualizar", onPress: actualizar },
+          ]}
+          overlap
+        >
+          <View style={styles.zonaChip}>
+            <BeeIcon name="panal" size={16} color="white" />
+            <Text style={styles.zonaText} numberOfLines={2}>
+              {textoZonas}
             </Text>
+          </View>
+        </ModernHeader>
 
-            {!!errorInspecciones && (
-              <View style={styles.errorBox}>
-                <Ionicons name="alert-circle-outline" size={20} color={COLORS.red} />
-                <Text style={styles.errorText}>{errorInspecciones}</Text>
-              </View>
-            )}
+        {/* APARTADOS (FLOTANTES) */}
 
-            <View style={{ marginTop: 10 }}>
-              {inspecciones.map((item) => (
-                <TarjetaInspeccion
-                  key={String(item.meliponario_id)}
-                  item={item}
-                  onAbrir={() =>
-                    navigation.navigate("FichaTecnica", { meliponario: item })
-                  }
+        <View style={styles.tabs} accessibilityRole="tablist">
+          {[
+            ["bandeja", "Solicitudes", conteo.pendientes],
+            ["asignados", "Asignados", visitasPendientes],
+          ].map(([id, titulo, cantidad]) => {
+            const activo = apartado === id;
+            return (
+              <TouchableOpacity
+                key={id}
+                style={[styles.tab, activo && styles.tabActive]}
+                onPress={() => setApartado(id)}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: activo }}
+              >
+                <BeeIcon
+                  name={id === "bandeja" ? "panal" : "caja"}
+                  size={18}
+                  color={activo ? "white" : UI.action}
                 />
-              ))}
-            </View>
-          </>
-        )}
-
-        {/* BANDEJA */}
-
-        <Text style={styles.section}>Bandeja de solicitudes</Text>
-
-        <Text style={styles.label}>Buscar nombre o identificador</Text>
-
-        <View style={styles.searchRow}>
-          <TextInput
-            style={styles.input}
-            value={busqueda}
-            onChangeText={setBusqueda}
-            onSubmitEditing={() => setFiltro(busqueda)}
-            placeholder="Ej. ITSVA o 9087a461"
-            placeholderTextColor={COLORS.gray}
-            returnKeyType="search"
-          />
-
-          <TouchableOpacity
-            style={styles.searchButton}
-            onPress={() => setFiltro(busqueda)}
-          >
-            <Text style={styles.outlineButtonText}>Buscar</Text>
-          </TouchableOpacity>
+                <Text style={[styles.tabText, activo && styles.tabTextActive]}>
+                  {titulo}
+                </Text>
+                {cantidad > 0 && (
+                  <View style={[styles.tabCount, activo && styles.tabCountActive]}>
+                    <Text
+                      style={[styles.tabCountText, activo && styles.tabCountTextActive]}
+                    >
+                      {cantidad}
+                    </Text>
+                  </View>
+                )}
+              </TouchableOpacity>
+            );
+          })}
         </View>
+
+        {!zonas.length && !loading && (
+          <View style={styles.inner}>
+            <Aviso texto="No tienes zonas activas asignadas. El administrador general te asigna una zona." />
+          </View>
+        )}
 
         {loading && !refreshing ? (
           <ActivityIndicator
             size="large"
             color={COLORS.green}
-            style={{ marginVertical: 30 }}
+            style={{ marginVertical: 40 }}
           />
-        ) : (
-          <>
-            {!!error && (
-              <View style={styles.errorBox}>
-                <Ionicons name="alert-circle-outline" size={20} color={COLORS.red} />
-                <Text style={styles.errorText}>{error}</Text>
-              </View>
-            )}
+        ) : apartado === "bandeja" ? (
+          <View style={styles.inner}>
+            {/* ===== BANDEJA DE SOLICITUDES ===== */}
 
-            <Text style={styles.found}>
-              {visibles.length}{" "}
-              {visibles.length === 1
-                ? "solicitud encontrada"
-                : "solicitudes encontradas"}
+            <Text style={styles.intro}>
+              Revisa y aprueba los registros básicos de tu zona. Después,
+              el coordinador de campo los asigna para la visita.
             </Text>
+
+            <View style={styles.stats}>
+              <Contador titulo="Pendientes" valor={conteo.pendientes} color="#E4A916" />
+              <Contador titulo="Corrección" valor={conteo.correccion} color="#2878D9" />
+              <Contador titulo="Aprobadas" valor={conteo.aprobadas} color="#159447" />
+              <Contador titulo="Rechazadas" valor={conteo.rechazadas} color="#B42318" />
+            </View>
+
+            <View style={styles.search}>
+              <Ionicons name="search-outline" size={20} color={UI.green} />
+              <TextInput
+                style={styles.input}
+                value={filtro}
+                onChangeText={setFiltro}
+                placeholder="Buscar nombre o identificador"
+                placeholderTextColor={UI.gray}
+                returnKeyType="search"
+              />
+              {!!filtro && (
+                <TouchableOpacity
+                  onPress={() => setFiltro("")}
+                  accessibilityLabel="Borrar búsqueda"
+                  hitSlop={8}
+                >
+                  <Ionicons name="close-circle" size={20} color={UI.gray} />
+                </TouchableOpacity>
+              )}
+            </View>
+
+            {!!error && <Aviso texto={error} />}
+
+            <View style={styles.sectionRow}>
+              <Text style={styles.section}>Registros</Text>
+              <Text style={styles.sectionCount}>{visibles.length}</Text>
+            </View>
 
             {visibles.map((s) => (
               <TarjetaSolicitud
                 key={String(s.solicitud_id)}
                 solicitud={s}
-                onLeer={() => abrirFicha(s)}
+                onLeer={() => navigation.navigate("SolicitudFicha", { solicitud: s })}
               />
             ))}
 
             {!error && visibles.length === 0 && (
-              <Text style={styles.empty}>
-                No hay solicitudes por revisar en tus zonas.
-              </Text>
+              <Vacio
+                icono="jobon"
+                titulo={filtro ? "Sin resultados" : "Todo al día"}
+                texto={
+                  filtro
+                    ? "Ninguna solicitud coincide con la búsqueda."
+                    : "No hay solicitudes por revisar en tus zonas."
+                }
+              />
             )}
 
-            {/* VISITAS TÉCNICAS */}
+          </View>
+        ) : (
+          <View style={styles.inner}>
+            {/* ===== MELIPONARIOS ASIGNADOS ===== */}
+
+            <Text style={styles.intro}>
+              Meliponarios que el coordinador de campo te asignó. Programa el
+              día de la visita y, en el lugar, llena el formulario técnico:
+              puedes guardar borrador y enviarlo cuando esté completo.
+            </Text>
 
             {visitas.length > 0 && (
-              <>
-                <Text style={[styles.section, { marginTop: 22 }]}>
-                  Visitas técnicas asignadas
-                </Text>
-
-                {visitas.map((v, i) => (
-                  <TarjetaVisita
-                    key={String(v.asignacion_id ?? `visita-${i}`)}
-                    visita={v}
-                  />
-                ))}
-              </>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                style={styles.gruposScroll}
+                contentContainerStyle={styles.grupos}
+              >
+                {GRUPOS.map(([id, titulo]) => {
+                  const activo = grupo === id;
+                  return (
+                    <TouchableOpacity
+                      key={id}
+                      style={[styles.grupo, activo && styles.grupoActivo]}
+                      onPress={() => setGrupo(id)}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: activo }}
+                    >
+                      <Text style={[styles.grupoText, activo && { color: "white" }]}>
+                        {titulo} · {cuentaGrupo(id)}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
             )}
-          </>
+
+            {!!errorVisitas && <Aviso texto={errorVisitas} />}
+
+            {ordenadas.map((v, i) => (
+              <TarjetaAsignado
+                key={String(v.asignacion_id ?? `visita-${i}`)}
+                visita={v}
+                onIniciar={() => navigation.navigate("FichaTecnica", { visita: v })}
+                onProgramar={() => navigation.navigate("AgendarVisita", { visita: v })}
+              />
+            ))}
+
+            {visitas.length > 0 && ordenadas.length === 0 && (
+              <Text style={styles.intro}>No hay visitas en este grupo.</Text>
+            )}
+
+            {!errorVisitas && visitas.length === 0 && (
+              <Vacio
+                icono="caja"
+                titulo="Sin meliponarios asignados"
+                texto="Cuando el coordinador de campo te asigne uno, aparecerá aquí."
+              />
+            )}
+
+          </View>
         )}
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 }
 
@@ -470,135 +686,303 @@ export default function InspectionsScreen({ navigation }) {
 ========================================= */
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: COLORS.background },
-  content: { padding: 20, paddingBottom: 100 },
-
-  kicker: {
-    fontSize: 12,
-    fontWeight: "800",
-    letterSpacing: 1,
-    color: "#926000",
+  bloqueo: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 8,
+    marginTop: 10,
+    padding: 10,
+    borderRadius: 12,
+    backgroundColor: "#FFF6DF",
   },
-  headerRow: {
+  bloqueoText: { flex: 1, color: "#926000", fontSize: 12, lineHeight: 17, fontWeight: "700" },
+  buttonOff: { opacity: 0.45 },
+
+  programa: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
-    marginTop: 6,
-  },
-  title: { flex: 1, fontSize: 26, fontWeight: "900", color: COLORS.green },
-  subtitle: { fontSize: 14, color: COLORS.gray, marginTop: 6, lineHeight: 20 },
-  refreshButton: {
-    width: 42,
-    height: 42,
-    borderRadius: 12,
-    backgroundColor: COLORS.white,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    justifyContent: "center",
-    alignItems: "center",
-  },
-
-  zonasBox: {
-    marginTop: 16,
-    padding: 16,
-    borderRadius: 16,
-    backgroundColor: COLORS.softGreen,
-  },
-  zonasTitle: { fontSize: 14, fontWeight: "800", color: COLORS.green },
-  zonasText: { fontSize: 14, color: "#253C30", marginTop: 6 },
-
-  stats: { flexDirection: "row", flexWrap: "wrap", gap: 10, marginTop: 14 },
-  stat: {
-    flexGrow: 1,
-    flexBasis: "45%",
-    padding: 14,
+    gap: 8,
+    marginTop: 10,
+    paddingVertical: 9,
+    paddingHorizontal: 12,
     borderRadius: 14,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    backgroundColor: COLORS.white,
+    backgroundColor: "#E7F0E8",
   },
-  statActive: { backgroundColor: COLORS.softGreen, borderColor: COLORS.primary },
-  statLabel: { fontSize: 13, color: COLORS.gray },
-  statValue: { fontSize: 24, fontWeight: "900", color: COLORS.green, marginTop: 4 },
-
-  section: { fontSize: 18, fontWeight: "900", color: COLORS.green, marginTop: 22 },
-  label: { fontSize: 13, fontWeight: "800", color: COLORS.green, marginTop: 12 },
-  searchRow: { flexDirection: "row", gap: 8, marginTop: 8 },
-  input: {
-    flex: 1,
-    minHeight: 46,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    backgroundColor: COLORS.white,
+  programaPendiente: { backgroundColor: "#FFF6DF" },
+  programaText: { flex: 1, color: UI.action, fontWeight: "800", fontSize: 13 },
+  programaBoton: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 14,
+    backgroundColor: "white",
+  },
+  programaBotonText: { color: UI.action, fontWeight: "900", fontSize: 12 },
+  gruposScroll: { flexGrow: 0, marginHorizontal: -20, marginBottom: 4 },
+  grupos: { gap: 8, paddingHorizontal: 20, paddingVertical: 6 },
+  grupo: {
+    height: 36,
     paddingHorizontal: 14,
-    fontSize: 15,
-    color: COLORS.green,
-  },
-  searchButton: {
-    minHeight: 46,
-    paddingHorizontal: 16,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    backgroundColor: COLORS.white,
-    justifyContent: "center",
-  },
-  found: { fontSize: 12, color: COLORS.gray, marginTop: 12, marginBottom: 8 },
-  empty: { fontSize: 14, color: COLORS.gray, textAlign: "center", marginVertical: 24 },
-
-  card: {
-    backgroundColor: COLORS.white,
-    borderWidth: 1,
-    borderColor: COLORS.border,
     borderRadius: 18,
-    padding: 16,
-    marginBottom: 12,
-  },
-  cardHeader: { flexDirection: "row", alignItems: "center", gap: 12 },
-  iconBox: {
-    width: 44,
-    height: 44,
-    borderRadius: 13,
-    backgroundColor: COLORS.softGreen,
+    backgroundColor: "white",
     justifyContent: "center",
-    alignItems: "center",
+    boxShadow: UI.shadow,
   },
-  badge: {
+  grupoActivo: { backgroundColor: UI.action },
+  grupoText: { color: UI.green, fontWeight: "800", fontSize: 13 },
+
+  screen: { flex: 1, backgroundColor: UI.cream },
+  content: { paddingBottom: 110 },
+  inner: { paddingHorizontal: 20 },
+
+  /* Cabecera */
+  zonaChip: {
+    flexDirection: "row",
+    alignItems: "center",
     alignSelf: "flex-start",
+    gap: 8,
+    marginTop: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 16,
+    backgroundColor: "#FFFFFF22",
+    maxWidth: "100%",
+  },
+  zonaText: { flexShrink: 1, color: "white", fontSize: 13, fontWeight: "800" },
+
+  /* Pestañas flotantes */
+  tabs: {
+    flexDirection: "row",
+    gap: 6,
+    marginHorizontal: 20,
+    marginTop: -28,
+    padding: 5,
+    borderRadius: 28,
+    backgroundColor: "white",
+    boxShadow: UI.shadowStrong,
+  },
+  tab: {
+    flex: 1,
+    height: 46,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 7,
+    borderRadius: 23,
+  },
+  tabActive: { backgroundColor: UI.action },
+  tabText: { color: UI.action, fontSize: 14, fontWeight: "900" },
+  tabTextActive: { color: "white" },
+  tabCount: {
+    minWidth: 22,
+    height: 22,
+    paddingHorizontal: 6,
+    borderRadius: 11,
+    backgroundColor: UI.soft,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  tabCountActive: { backgroundColor: UI.honey },
+  tabCountText: { color: UI.action, fontSize: 12, fontWeight: "900" },
+  tabCountTextActive: { color: "white" },
+
+  intro: { fontSize: 13, color: UI.gray, lineHeight: 19, marginTop: 18 },
+
+  /* Contadores */
+  stats: { flexDirection: "row", gap: 8, marginTop: 14 },
+  stat: {
+    flex: 1,
+    paddingVertical: 12,
     paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 999,
+    borderRadius: 18,
+    backgroundColor: "white",
+    boxShadow: UI.shadow,
+  },
+  statTop: { flexDirection: "row", alignItems: "center", gap: 6 },
+  statValue: { fontSize: 22, fontWeight: "900", color: UI.green },
+  statLabel: { fontSize: 11, fontWeight: "700", color: UI.gray, marginTop: 2 },
+
+  /* Búsqueda */
+  search: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    marginTop: 14,
+    height: 50,
+    paddingHorizontal: 16,
+    borderRadius: 25,
+    backgroundColor: "white",
+    boxShadow: UI.shadow,
+  },
+  input: { flex: 1, minWidth: 0, fontSize: 15, color: UI.text },
+
+  sectionRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginTop: 24,
     marginBottom: 10,
   },
-  badgeText: { fontSize: 12, fontWeight: "800" },
-  cardTitle: { fontSize: 17, fontWeight: "900", color: COLORS.green },
-  cardSubtitle: { fontSize: 13, color: COLORS.gray, marginTop: 4 },
-  cardMeta: { fontSize: 12, color: COLORS.gray, marginTop: 4 },
-  outlineButton: {
-    marginTop: 12,
-    minHeight: 44,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    justifyContent: "center",
-    alignItems: "center",
+  section: { fontSize: 19, fontWeight: "900", color: UI.green },
+  sectionCount: {
+    color: UI.action,
+    fontSize: 12,
+    fontWeight: "900",
+    backgroundColor: UI.soft,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 10,
+    overflow: "hidden",
   },
-  outlineButtonText: { fontSize: 14, fontWeight: "800", color: COLORS.green },
-  fillButton: { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
 
-  motivoBox: { marginTop: 12, backgroundColor: "#F5F7F1", padding: 12, borderRadius: 12 },
-  motivoLabel: { fontSize: 12, color: COLORS.gray, fontWeight: "800", marginBottom: 4 },
-  motivoText: { fontSize: 14, color: "#253C30", lineHeight: 20 },
-
-  errorBox: {
-    backgroundColor: "#FFF0F0",
-    borderRadius: 12,
+  /* Tarjetas */
+  card: {
+    backgroundColor: "white",
+    borderRadius: 22,
     padding: 14,
+    marginBottom: 12,
+    boxShadow: UI.shadow,
+  },
+  cardAlert: { borderWidth: 2, borderColor: "#F6C9C3" },
+  cardRow: { flexDirection: "row", alignItems: "center", gap: 12 },
+  cardIcon: {
+    width: 52,
+    height: 52,
+    borderRadius: 16,
+    backgroundColor: UI.soft,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  cardBody: { flex: 1, minWidth: 0, gap: 2 },
+  cardTitle: { fontSize: 16, fontWeight: "900", color: UI.text },
+  metaRow: { flexDirection: "row", alignItems: "center", gap: 4 },
+  cardSubtitle: { flexShrink: 1, fontSize: 12, color: UI.gray },
+  cardMeta: { fontSize: 11, color: "#9AA09B" },
+  arrow: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: UI.soft,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  cardFooter: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+    marginTop: 12,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: "#F1EEE6",
+  },
+  cardLink: { color: UI.action, fontSize: 13, fontWeight: "900" },
+
+  badge: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "flex-start",
+    gap: 6,
+    flexShrink: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 12,
+  },
+  badgeText: { fontSize: 12, fontWeight: "800", flexShrink: 1 },
+  chipsRow: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 12 },
+  tipoVisita: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 12,
+    backgroundColor: "#F1EEE6",
+  },
+  tipoVisitaText: { fontSize: 12, fontWeight: "800", color: UI.green },
+
+  /* Agenda */
+  agendaRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
     marginTop: 12,
+    padding: 10,
+    borderRadius: 16,
+    backgroundColor: UI.soft,
+  },
+  agendaPendiente: { backgroundColor: "#FFF6E0" },
+  agendaIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 12,
+    backgroundColor: UI.action,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  agendaIconPendiente: { backgroundColor: "#F6DC9C" },
+  agendaLabel: { fontSize: 11, fontWeight: "800", color: UI.gray },
+  agendaText: { fontSize: 14, fontWeight: "800", color: UI.green },
+  agendaButton: {
+    paddingHorizontal: 14,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: "white",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  agendaButtonText: { color: UI.action, fontSize: 13, fontWeight: "900" },
+
+  motivoBox: { marginTop: 10, backgroundColor: "#F6F4EC", padding: 12, borderRadius: 14 },
+  motivoLabel: { fontSize: 11, color: UI.gray, fontWeight: "800", marginBottom: 4 },
+  motivoText: { fontSize: 14, color: "#253C30", lineHeight: 20 },
+
+  button: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    marginTop: 12,
+    minHeight: 48,
+    paddingHorizontal: 14,
+    borderRadius: 24,
+  },
+  buttonFill: { backgroundColor: UI.action },
+  buttonSoft: { backgroundColor: UI.soft },
+  buttonText: { fontSize: 14, fontWeight: "900", color: UI.action, textAlign: "center" },
+
+  devButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    marginTop: 16,
+    minHeight: 46,
+    borderRadius: 23,
+    borderWidth: 1.5,
+    borderStyle: "dashed",
+    borderColor: "#B9CDBF",
+  },
+  devButtonText: { color: UI.action, fontSize: 13, fontWeight: "800" },
+
+  /* Vacío y avisos */
+  empty: { alignItems: "center", gap: 6, paddingVertical: 22, paddingHorizontal: 20 },
+  emptyIcon: {
+    width: 64,
+    height: 64,
+    borderRadius: 22,
+    backgroundColor: UI.soft,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 4,
+  },
+  emptyTitle: { color: UI.green, fontSize: 16, fontWeight: "900" },
+  emptyText: { color: UI.gray, fontSize: 13, textAlign: "center", lineHeight: 19 },
+
+  errorBox: {
+    backgroundColor: "#FFF0F0",
+    borderRadius: 16,
+    padding: 14,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    marginTop: 14,
   },
   errorText: { flex: 1, color: COLORS.red, fontSize: 13, lineHeight: 19 },
 });

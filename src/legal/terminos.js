@@ -8,6 +8,10 @@
 
 export const TERMINOS_VERSION = "2026-11-06";
 
+// El aviso de privacidad es la sección 6 de este mismo documento y se
+// acepta con la misma casilla, así que comparte versión.
+export const AVISO_PRIVACIDAD_VERSION = TERMINOS_VERSION;
+
 export const TERMINOS = [
   {
     titulo: "1. Qué es KaabMap",

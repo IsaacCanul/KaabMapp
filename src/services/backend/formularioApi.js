@@ -174,7 +174,7 @@ export function construirFormularioBackend(
       enteroNoNegativo(
         item.jobones ??
           item.cantidad_jobones,
-        "Jobones"
+        "Hobones"
       );
 
     if (
@@ -182,7 +182,7 @@ export function construirFormularioBackend(
         cantidad_jobones === 0
     ) {
       throw new Error(
-        "Cada especie necesita al menos una caja o un jobón."
+        "Cada especie necesita al menos una caja o un hobón."
       );
     }
 
@@ -296,101 +296,96 @@ export function construirFormularioBackend(
 
 
 /* =====================================================
-   AUTORIZACIONES DE PUBLICACIÓN
-   El responsable consiente que, al ser aprobado, el
-   meliponario muestre su ubicación exacta y su teléfono
-   a cualquier persona (con o sin cuenta).
+   CONTACTO PÚBLICO DEL MELIPONARIO
+   Ya no hay una autorización aparte para publicar: al aceptar los
+   términos y el aviso de privacidad, el responsable sabe que, cuando
+   el meliponario cumpla los requisitos, se mostrarán su ubicación y
+   su teléfono de contacto. El teléfono es obligatorio para publicar;
+   el nombre de contacto es opcional (si falta se usa el responsable).
+
+   La RPC del formulario no acepta estos campos ("campos no
+   permitidos"), así que van aparte con configurar_publicacion_meliponario,
+   la única función del backend que hoy guarda el contacto. Se manda
+   con las dos autorizaciones en true porque su regla todavía las pide;
+   cuando el backend instale el flujo nuevo, este paso se ajusta.
 ===================================================== */
 
-function autorizacionesPublicacion(draft = {}) {
-  const autoriza = Boolean(
-    draft.autorizacionPublicacion
+export async function guardarContactoRequest(
+  meliponarioId,
+  { telefono, nombre, responsable } = {}
+) {
+  const tel = String(telefono ?? "").trim();
+
+  // Sin teléfono no se guarda nada: el meliponario sigue privado.
+  if (!tel) return null;
+
+  // Backend actual: teléfono público de exactamente 10 dígitos.
+  const digitos = tel.replace(/\D/g, "");
+  const { error: errorTel } = await supabase.rpc(
+    "cliente_actualizar_telefono_contacto",
+    { p_meliponario_id: meliponarioId, p_telefono: digitos }
   );
 
-  return {
-    autorizacion_ubicacion_exacta: autoriza,
-    autorizacion_contacto_publico: autoriza,
-  };
-}
+  if (!errorTel) return digitos;
+  if (errorTel.code !== "PGRST202" && errorTel.code !== "42883") throw errorTel;
 
-
-// Publica (o retira) la ubicación exacta y el contacto mediante la
-// función autorizada del backend; la tabla no admite escritura directa.
-export async function configurarPublicacionRequest(
-  meliponarioId,
-  autoriza
-) {
-  // El contacto público sale del perfil del responsable.
-  const contacto = autoriza
-    ? await contactoDelPerfil()
-    : { nombre: null, telefono: null };
-
-  return rpc(
-    "configurar_publicacion_meliponario",
+  // Flujo anterior (propuesta 20261110, sección 9.6): sin autorizaciones y
+  // con nombre opcional. Si el backend aún no la tiene, se usa la actual.
+  const { data: nuevo, error: errorNuevo } = await supabase.rpc(
+    "guardar_contacto_meliponario",
     {
       p_meliponario_id: meliponarioId,
-      p_autorizar_ubicacion: Boolean(autoriza),
-      p_autorizar_contacto: Boolean(autoriza),
-      p_nombre_contacto: contacto.nombre,
-      p_telefono_contacto: contacto.telefono,
+      p_telefono: tel.slice(0, 30),
+      p_nombre: String(nombre ?? "").trim() || null,
+      p_referencia: null,
     }
   );
+
+  if (!errorNuevo) return nuevo;
+  if (errorNuevo.code !== "PGRST202" && errorNuevo.code !== "42883") throw errorNuevo;
+
+  let contacto = String(nombre ?? "").trim();
+  if (contacto.length < 3) contacto = String(responsable ?? "").trim();
+  if (contacto.length < 3) contacto = (await nombreDelPerfil()) || "Responsable";
+
+  return rpc("configurar_publicacion_meliponario", {
+    p_meliponario_id: meliponarioId,
+    p_autorizar_ubicacion: true,
+    p_autorizar_contacto: true,
+    p_nombre_contacto: contacto.slice(0, 180),
+    p_telefono_contacto: tel.slice(0, 30),
+  });
 }
 
 
-async function contactoDelPerfil() {
-  const { data: auth, error: authError } =
-    await supabase.auth.getUser();
+async function nombreDelPerfil() {
+  const { data: auth } = await supabase.auth.getUser();
+  if (!auth?.user) return "";
 
-  if (authError || !auth?.user) {
-    throw new Error("Inicia sesión para publicar tu meliponario.");
-  }
-
-  const { data: perfil, error } = await supabase
+  const { data: perfil } = await supabase
     .from("perfiles")
-    .select("nombre,apellidos,telefono")
+    .select("nombre,apellidos")
     .eq("id", auth.user.id)
     .maybeSingle();
 
-  if (error) throw error;
-
-  const nombre = [perfil?.nombre, perfil?.apellidos]
+  return [perfil?.nombre, perfil?.apellidos]
     .map((v) => String(v ?? "").trim())
     .filter(Boolean)
     .join(" ");
-
-  const telefono = String(perfil?.telefono ?? "").trim();
-
-  if (nombre.length < 3 || telefono.length < 7) {
-    throw new Error(
-      "Para publicar necesitas tu nombre y un teléfono de contacto " +
-      "en tu perfil. Agrégalos en Cuenta y vuelve a intentarlo."
-    );
-  }
-
-  return { nombre, telefono };
 }
 
 
-// La RPC del formulario rechaza campos que no conoce
-// ("campos no permitidos"), por eso la autorización va aparte.
-async function guardarAutorizaciones(meliponarioId, draft) {
-  const { autorizacion_ubicacion_exacta } =
-    autorizacionesPublicacion(draft);
-
+// No bloquea el guardado del borrador si falla; el contacto se puede
+// completar después desde Mis registros.
+async function guardarContacto(meliponarioId, draft) {
   try {
-    await configurarPublicacionRequest(
-      meliponarioId,
-      autorizacion_ubicacion_exacta
-    );
+    await guardarContactoRequest(meliponarioId, {
+      telefono: draft.telefonoContacto,
+      nombre: draft.nombreContacto,
+      responsable: draft.responsableNombre,
+    });
   } catch (error) {
-    // No bloquea el guardado del borrador; puede publicarse
-    // después desde Mis registros con «Publicar».
-    console.warn(
-      "KAABMAP AUTORIZACIONES:",
-      error?.code,
-      error?.message
-    );
+    console.warn("KAABMAP CONTACTO:", error?.code, error?.message);
   }
 }
 
@@ -434,7 +429,7 @@ export async function guardarFormularioRequest(
   );
 
   if (typeof id === "string" && id) {
-    await guardarAutorizaciones(id, draft);
+    await guardarContacto(id, draft);
   }
 
   return id;

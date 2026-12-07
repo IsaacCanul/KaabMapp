@@ -18,8 +18,8 @@ import {
   SafeAreaView,
 } from "react-native-safe-area-context";
 
-import AppLogo
-  from "../../components/AppLogo";
+import AuthLayout
+  from "../../components/AuthLayout";
 
 import FormInput
   from "../../components/FormInput";
@@ -198,220 +198,110 @@ export default function LoginScreen({
 
 
   return (
-    <SafeAreaView
-      style={styles.safeArea}
-      edges={["top", "bottom"]}
+    <AuthLayout
+      title="Bienvenido de vuelta"
+      subtitle="Inicia sesión para administrar tus meliponarios."
+      onBack={navigation.canGoBack?.() ? () => navigation.goBack() : undefined}
     >
-    <ScrollView
-      contentContainerStyle={
-        styles.screen
-      }
-      keyboardShouldPersistTaps="handled"
-    >
-      <View
-        style={
-          styles.container
-        }
+      <FormInput
+        label="Correo electrónico"
+        icon="mail-outline"
+        value={email}
+        onChangeText={setEmail}
+        placeholder="correo@ejemplo.com"
+        keyboardType="email-address"
+        autoCapitalize="none"
+      />
+
+      <FormInput
+        label="Contraseña"
+        icon="lock-closed-outline"
+        value={password}
+        onChangeText={setPassword}
+        placeholder="Tu contraseña"
+        secureTextEntry={!showPassword}
+        rightIcon={showPassword ? "eye-outline" : "eye-off-outline"}
+        onRightIconPress={() => setShowPassword((value) => !value)}
+        onSubmitEditing={handleLogin}
+        returnKeyType="go"
+      />
+
+      <TouchableOpacity
+        onPress={() => navigation.navigate("ForgotPassword")}
+        style={styles.forgot}
       >
-        <AppLogo />
+        <Text style={styles.link}>¿Olvidaste tu contraseña?</Text>
+      </TouchableOpacity>
 
-        <Text
-          style={
-            styles.title
-          }
-        >
-          Iniciar sesión
-        </Text>
-
-        <Text
-          style={
-            styles.subtitle
-          }
-        >
-          Accede a tu cuenta
-          de KaabMap
-        </Text>
-
-        <FormInput
-          label="Correo electrónico"
-          value={email}
-          onChangeText={
-            setEmail
-          }
-          placeholder="correo@ejemplo.com"
-          keyboardType="email-address"
-          autoCapitalize="none"
-        />
-
-        <FormInput
-          label="Contraseña"
-          value={password}
-          onChangeText={
-            setPassword
-          }
-          placeholder="Tu contraseña"
-          secureTextEntry={
-            !showPassword
-          }
-          rightIcon={
-            showPassword
-              ? "eye-outline"
-              : "eye-off-outline"
-          }
-          onRightIconPress={() =>
-            setShowPassword(
-              (value) =>
-                !value
-            )
-          }
-        />
-
-        {error ? (
-          <View
-            style={
-              styles.errorBox
-            }
-          >
-            <Text
-              style={
-                styles.errorText
-              }
-            >
-              {error}
-            </Text>
-          </View>
-        ) : null}
-
-        <TouchableOpacity
-          onPress={() =>
-            navigation.navigate(
-              "ForgotPassword"
-            )
-          }
-          style={
-            styles.forgot
-          }
-        >
-          <Text
-            style={
-              styles.link
-            }
-          >
-            ¿Olvidaste tu contraseña?
-          </Text>
-        </TouchableOpacity>
-
-        <PrimaryButton
-          title={
-            loading
-              ? "Iniciando sesión..."
-              : "Iniciar sesión"
-          }
-          disabled={
-            loading
-          }
-          onPress={
-            handleLogin
-          }
-        />
-
-        <View
-          style={
-            styles.registerRow
-          }
-        >
-          <Text>
-            ¿No tienes cuenta?{" "}
-          </Text>
-
-          <TouchableOpacity
-            onPress={() =>
-              navigation.navigate(
-                "Register"
-              )
-            }
-          >
-            <Text
-              style={
-                styles.link
-              }
-            >
-              Crear cuenta
-            </Text>
-          </TouchableOpacity>
+      {error ? (
+        <View style={styles.errorBox}>
+          <Ionicons name="alert-circle-outline" size={18} color="#B42318" />
+          <Text style={styles.errorText}>{error}</Text>
         </View>
+      ) : null}
+
+      <PrimaryButton
+        title={loading ? "Iniciando sesión..." : "Iniciar sesión"}
+        icon={loading ? undefined : "log-in-outline"}
+        disabled={loading}
+        onPress={handleLogin}
+      />
+
+      <View style={styles.divider}>
+        <View style={styles.dividerLine} />
+        <Text style={styles.dividerText}>¿Eres nuevo en KaabMap?</Text>
+        <View style={styles.dividerLine} />
       </View>
-    </ScrollView>
-    </SafeAreaView>
+
+      <PrimaryButton
+        title="Crear una cuenta"
+        outline
+        icon="person-add-outline"
+        onPress={() => navigation.navigate("Register")}
+      />
+    </AuthLayout>
   );
 }
 
 
-const styles =
-  StyleSheet.create({
-    screen: {
-      flexGrow: 1,
-      backgroundColor:
-        COLORS.cream,
-      justifyContent:
-        "center",
-    },
-
-    container: {
-      padding: 24,
-    },
-
-    safeArea: {
-      flex: 1,
-      backgroundColor: COLORS.cream,
-    },
-
-    title: {
-      color:
-        COLORS.primaryDark ??
-        COLORS.primary,
-      fontSize: 28,
-      fontWeight: "900",
-      marginTop: 24,
-    },
-
-    subtitle: {
-      color:
-        COLORS.gray,
-      marginTop: 6,
-      marginBottom: 20,
-    },
-
-    errorBox: {
-      backgroundColor:
-        "#FDECEC",
-      padding: 12,
-      borderRadius: 10,
-      marginTop: 10,
-    },
-
-    errorText: {
-      color:
-        "#B42318",
-    },
-
-    forgot: {
-      alignSelf:
-        "flex-end",
-      marginVertical: 16,
-    },
-
-    link: {
-      color:
-        COLORS.primary,
-      fontWeight: "800",
-    },
-
-    registerRow: {
-      flexDirection:
-        "row",
-      justifyContent:
-        "center",
-      marginTop: 22,
-    },
-  });
+const styles = StyleSheet.create({
+  forgot: {
+    alignSelf: "flex-end",
+    marginTop: -2,
+    marginBottom: 18,
+  },
+  link: {
+    color: COLORS.primary,
+    fontWeight: "800",
+  },
+  errorBox: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: "#FDECEC",
+    padding: 12,
+    borderRadius: 14,
+    marginBottom: 14,
+  },
+  errorText: {
+    flex: 1,
+    color: "#B42318",
+    lineHeight: 19,
+  },
+  divider: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    marginVertical: 22,
+  },
+  dividerLine: {
+    flex: 1,
+    height: 1,
+    backgroundColor: COLORS.border,
+  },
+  dividerText: {
+    color: COLORS.gray,
+    fontSize: 12,
+    fontWeight: "700",
+  },
+});

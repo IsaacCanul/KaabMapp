@@ -5,29 +5,44 @@ import React, {
 
 import {
   ActivityIndicator,
-  ScrollView,
+  Image,
+  Platform,
+  StyleSheet,
   Text,
-  TextInput,
   TouchableOpacity,
   View,
 } from "react-native";
 
-import {
-  SafeAreaView,
-} from "react-native-safe-area-context";
+import * as ImagePicker
+  from "expo-image-picker";
+
+import * as ImageManipulator
+  from "expo-image-manipulator";
 
 import {
   Ionicons,
 } from "@expo/vector-icons";
 
-import AppLogo
-  from "../../components/AppLogo";
+import AuthLayout
+  from "../../components/AuthLayout";
+
+import FormInput
+  from "../../components/FormInput";
+
+import PrimaryButton
+  from "../../components/PrimaryButton";
 
 import {
   registerRequest,
 } from "../../services/authApi";
 
 import {
+  enviarFotoDeRegistro,
+  generarTokenFotoRegistro,
+} from "../../services/fotoPerfilRegistro";
+
+import {
+  AVISO_PRIVACIDAD_VERSION,
   TERMINOS_VERSION,
 } from "../../legal/terminos";
 
@@ -35,9 +50,6 @@ import {
   COLORS,
 } from "../../theme/colors";
 
-import {
-  authStyles as styles,
-} from "./auth.styles";
 
 
 export default function RegisterScreen({
@@ -82,6 +94,55 @@ export default function RegisterScreen({
     loading,
     setLoading,
   ] = useState(false);
+
+  // Foto de perfil opcional: { uri, base64?, mimeType }.
+  const [foto, setFoto] = useState(null);
+  const [preparandoFoto, setPreparandoFoto] = useState(false);
+
+  const elegirFoto = async () => {
+    if (preparandoFoto || loading) return;
+    try {
+      setPreparandoFoto(true);
+      setError("");
+
+      if (Platform.OS !== "web") {
+        const permiso = await ImagePicker.requestMediaLibraryPermissionsAsync();
+        if (!permiso.granted) {
+          setError("Necesitamos permiso para acceder a tus fotografías.");
+          return;
+        }
+      }
+
+      const resultado = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ["images"],
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.75,
+      });
+      if (resultado.canceled || !resultado.assets?.length) return;
+
+      // Igual que en Mi perfil: 512 × 512 en JPEG.
+      const procesada = await ImageManipulator.manipulateAsync(
+        resultado.assets[0].uri,
+        [{ resize: { width: 512, height: 512 } }],
+        {
+          compress: 0.7,
+          format: ImageManipulator.SaveFormat.JPEG,
+          base64: Platform.OS === "web",
+        }
+      );
+
+      setFoto({
+        uri: procesada.uri,
+        base64: procesada.base64 ?? null,
+        mimeType: "image/jpeg",
+      });
+    } catch (e) {
+      setError(e?.message ?? "No se pudo preparar la fotografía.");
+    } finally {
+      setPreparandoFoto(false);
+    }
+  };
 
 
   const setField = (
@@ -190,10 +251,10 @@ export default function RegisterScreen({
       }
 
       if (
-        password.length < 8
+        password.length < 6
       ) {
         setError(
-          "La contraseña debe tener al menos 8 caracteres."
+          "La contraseña debe tener al menos 6 caracteres."
         );
         return;
       }
@@ -230,6 +291,11 @@ export default function RegisterScreen({
           "Creando cuenta..."
         );
 
+        // Permiso temporal para subir la foto sin sesión iniciada.
+        const fotoToken = foto
+          ? await generarTokenFotoRegistro()
+          : null;
+
         const result =
           await registerRequest({
             nombre,
@@ -240,7 +306,24 @@ export default function RegisterScreen({
             password,
             terminosVersion:
               TERMINOS_VERSION,
+
+            avisoPrivacidadVersion:
+              AVISO_PRIVACIDAD_VERSION,
+
+            fotoRegistroToken:
+              fotoToken,
           });
+
+        // La foto nunca bloquea el registro: si no se puede subir ahora,
+        // se sube sola en el primer inicio de sesión en este teléfono.
+        if (foto) {
+          await enviarFotoDeRegistro({
+            userId: result.user?.id,
+            email,
+            token: fotoToken,
+            foto,
+          });
+        }
 
         console.log(
           "USUARIO CREADO:",
@@ -317,7 +400,7 @@ export default function RegisterScreen({
           )
         ) {
           setError(
-            "La configuración de Supabase no es válida."
+            "No pudimos crear tu cuenta en este momento. Inténtalo más tarde."
           );
 
         } else if (
@@ -343,469 +426,365 @@ export default function RegisterScreen({
 
 
   return (
-    <SafeAreaView
-      style={styles.screen}
-      edges={[
-        "top",
-        "bottom",
-      ]}
+    <AuthLayout
+      title="Crear cuenta"
+      subtitle="Únete a KaabMap para registrar tus meliponarios y compartirlos en el mapa."
+      onBack={() => navigation.goBack()}
     >
-      <ScrollView
-        contentContainerStyle={
-          styles.content
-        }
-        keyboardShouldPersistTaps="handled"
-      >
-        {/* BOTÓN REGRESAR */}
+      {/* FOTO DE PERFIL (OPCIONAL) */}
+      <View style={styles.fotoBloque}>
         <TouchableOpacity
-          style={
-            styles.backButton
-          }
-          onPress={() =>
-            navigation.goBack()
-          }
+          style={styles.fotoCirculo}
+          onPress={elegirFoto}
+          disabled={preparandoFoto || loading}
+          accessibilityRole="button"
+          accessibilityLabel={foto ? "Cambiar foto de perfil" : "Agregar foto de perfil"}
+          activeOpacity={0.85}
         >
-          <Ionicons
-            name="chevron-back"
-            size={23}
-            color={
-              COLORS.primaryDark
-            }
-          />
-        </TouchableOpacity>
-
-
-        {/* LOGO */}
-        <View
-          style={
-            styles.logoWrap
-          }
-        >
-          <AppLogo compact />
-        </View>
-
-
-        {/* TÍTULO */}
-        <Text
-          style={
-            styles.title
-          }
-        >
-          Crear cuenta
-        </Text>
-
-        <Text
-          style={
-            styles.subtitle
-          }
-        >
-          Únete a KaabMap para
-          registrar meliponarios y
-          administrar la información
-          de tu perfil.
-        </Text>
-
-
-        {/* NOMBRE + APELLIDOS */}
-        <View
-          style={
-            styles.row
-          }
-        >
-          <View
-            style={{
-              flex: 1,
-            }}
-          >
-            <Text
-              style={
-                styles.label
-              }
-            >
-              Nombre(s)
-            </Text>
-
-            <TextInput
-              style={
-                styles.input
-              }
-              value={
-                form.nombre
-              }
-              onChangeText={
-                (value) =>
-                  setField(
-                    "nombre",
-                    value
-                  )
-              }
-              placeholder="Nombre"
-              placeholderTextColor={
-                COLORS.gray
-              }
-            />
-          </View>
-
-
-          <View
-            style={{
-              flex: 1,
-            }}
-          >
-            <Text
-              style={
-                styles.label
-              }
-            >
-              Apellidos
-            </Text>
-
-            <TextInput
-              style={
-                styles.input
-              }
-              value={
-                form.apellidos
-              }
-              onChangeText={
-                (value) =>
-                  setField(
-                    "apellidos",
-                    value
-                  )
-              }
-              placeholder="Apellidos"
-              placeholderTextColor={
-                COLORS.gray
-              }
-            />
-          </View>
-        </View>
-
-
-        {/* CORREO */}
-        <Text
-          style={
-            styles.label
-          }
-        >
-          Correo electrónico
-        </Text>
-
-        <TextInput
-          style={
-            styles.input
-          }
-          value={
-            form.email
-          }
-          onChangeText={
-            (value) =>
-              setField(
-                "email",
-                value
-              )
-          }
-          autoCapitalize="none"
-          autoCorrect={false}
-          keyboardType="email-address"
-          placeholder="nombre@correo.com"
-          placeholderTextColor={
-            COLORS.gray
-          }
-        />
-
-
-        {/* TELÉFONO */}
-        <Text
-          style={
-            styles.label
-          }
-        >
-          Teléfono
-        </Text>
-
-        <TextInput
-          style={
-            styles.input
-          }
-          value={
-            form.telefono
-          }
-          onChangeText={
-            (value) =>
-              setField(
-                "telefono",
-                value
-              )
-          }
-          keyboardType="phone-pad"
-          placeholder="985 000 0000"
-          placeholderTextColor={
-            COLORS.gray
-          }
-        />
-
-
-        {/* INSTITUCIÓN / EMPRESA */}
-        <Text
-          style={
-            styles.label
-          }
-        >
-          Institución o empresa
-          (opcional)
-        </Text>
-
-        <TextInput
-          style={
-            styles.input
-          }
-          value={
-            form.institucionEmpresa
-          }
-          onChangeText={
-            (value) =>
-              setField(
-                "institucionEmpresa",
-                value
-              )
-          }
-          placeholder="Institución o empresa"
-          placeholderTextColor={
-            COLORS.gray
-          }
-        />
-
-
-        {/* CONTRASEÑA */}
-        <Text
-          style={
-            styles.label
-          }
-        >
-          Contraseña
-        </Text>
-
-        <View
-          style={
-            styles.passwordRow
-          }
-        >
-          <TextInput
-            style={
-              styles.passwordInput
-            }
-            value={
-              form.password
-            }
-            onChangeText={
-              (value) =>
-                setField(
-                  "password",
-                  value
-                )
-            }
-            secureTextEntry={
-              !showPassword
-            }
-            placeholder="Mínimo 8 caracteres"
-            placeholderTextColor={
-              COLORS.gray
-            }
-          />
-
-          <TouchableOpacity
-            style={
-              styles.eye
-            }
-            onPress={() =>
-              setShowPassword(
-                (value) =>
-                  !value
-              )
-            }
-          >
-            <Ionicons
-              name={
-                showPassword
-                  ? "eye-off-outline"
-                  : "eye-outline"
-              }
-              size={21}
-              color={
-                COLORS.gray
-              }
-            />
-          </TouchableOpacity>
-        </View>
-
-
-        {/* CONFIRMAR CONTRASEÑA */}
-        <Text
-          style={
-            styles.label
-          }
-        >
-          Confirmar contraseña
-        </Text>
-
-        <TextInput
-          style={
-            styles.input
-          }
-          value={
-            form.confirmPassword
-          }
-          onChangeText={
-            (value) =>
-              setField(
-                "confirmPassword",
-                value
-              )
-          }
-          secureTextEntry={
-            !showPassword
-          }
-          placeholder="Repite tu contraseña"
-          placeholderTextColor={
-            COLORS.gray
-          }
-        />
-
-
-        {/* TÉRMINOS Y CONDICIONES */}
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "flex-start",
-            gap: 10,
-            marginTop: 16,
-          }}
-        >
-          <TouchableOpacity
-            onPress={() => {
-              setAceptaTerminos(
-                (v) => !v
-              );
-              setError("");
-            }}
-            accessibilityRole="checkbox"
-            accessibilityState={{
-              checked:
-                aceptaTerminos,
-            }}
-            accessibilityLabel="Acepto los Términos y condiciones y el Aviso de privacidad"
-            hitSlop={8}
-          >
-            <Ionicons
-              name={
-                aceptaTerminos
-                  ? "checkbox"
-                  : "square-outline"
-              }
-              size={26}
-              color={
-                COLORS.primary
-              }
-            />
-          </TouchableOpacity>
-
-          <Text
-            style={{
-              flex: 1,
-              fontSize: 14,
-              lineHeight: 21,
-              color: COLORS.text,
-            }}
-          >
-            Acepto los{" "}
-            <Text
-              style={{
-                color:
-                  COLORS.primary,
-                fontWeight: "800",
-                textDecorationLine:
-                  "underline",
-              }}
-              onPress={() =>
-                navigation.navigate(
-                  "Terms",
-                  {
-                    desdeRegistro: true,
-                  }
-                )
-              }
-              accessibilityRole="link"
-            >
-              Términos y condiciones y el Aviso de privacidad
-            </Text>
-            {" "}de KaabMap.
-          </Text>
-        </View>
-
-
-        {/* ERROR */}
-        {error ? (
-          <View
-            style={
-              styles.errorBox
-            }
-          >
-            <Text
-              style={
-                styles.errorText
-              }
-            >
-              {error}
-            </Text>
-          </View>
-        ) : null}
-
-
-        {/* CREAR CUENTA */}
-        <TouchableOpacity
-          style={[
-            styles.primary,
-
-            loading &&
-              styles.primaryDisabled,
-          ]}
-          disabled={
-            loading
-          }
-          onPress={
-            handleRegister
-          }
-        >
-          {loading ? (
-            <ActivityIndicator
-              color="#FFFFFF"
-            />
+          {preparandoFoto ? (
+            <ActivityIndicator color={COLORS.primary} />
+          ) : foto ? (
+            <Image source={{ uri: foto.uri }} style={styles.fotoImagen} />
           ) : (
-            <Text
-              style={
-                styles.primaryText
-              }
-            >
-              Crear cuenta
-            </Text>
+            <Ionicons name="camera-outline" size={30} color={COLORS.primary} />
           )}
         </TouchableOpacity>
 
+        <View style={styles.fotoTextos}>
+          <Text style={styles.fotoTitulo}>
+            {foto ? "Foto de perfil lista" : "Foto de perfil"}
+          </Text>
+          <Text style={styles.fotoAyuda}>
+            Opcional. Puedes agregarla o cambiarla después en Mi perfil.
+          </Text>
+          {foto ? (
+            <TouchableOpacity
+              onPress={() => setFoto(null)}
+              disabled={loading}
+              accessibilityRole="button"
+            >
+              <Text style={styles.fotoQuitar}>Quitar foto</Text>
+            </TouchableOpacity>
+          ) : null}
+        </View>
+      </View>
 
-        {/* NOTA */}
-        <Text
-          style={
-            styles.bottomText
-          }
-        >
-          El personal de campo debe
-          ser creado o asignado
-          desde el sistema
-          administrativo.
+      {/* DATOS PERSONALES */}
+      <Text style={styles.group}>Tus datos</Text>
+
+      <View style={styles.row}>
+        <View style={{ flex: 1 }}>
+          <FormInput
+            label="Nombre(s)"
+            icon="person-outline"
+            value={form.nombre}
+            onChangeText={(value) => setField("nombre", value)}
+            placeholder="Nombre"
+            autoCapitalize="words"
+          />
+        </View>
+        <View style={{ flex: 1 }}>
+          <FormInput
+            label="Apellidos"
+            value={form.apellidos}
+            onChangeText={(value) => setField("apellidos", value)}
+            placeholder="Apellidos"
+            autoCapitalize="words"
+          />
+        </View>
+      </View>
+
+      <FormInput
+        label="Correo electrónico"
+        icon="mail-outline"
+        value={form.email}
+        onChangeText={(value) => setField("email", value)}
+        autoCapitalize="none"
+        autoCorrect={false}
+        keyboardType="email-address"
+        placeholder="nombre@correo.com"
+      />
+
+      <FormInput
+        label="Teléfono"
+        icon="call-outline"
+        value={form.telefono}
+        onChangeText={(value) => setField("telefono", value)}
+        keyboardType="phone-pad"
+        placeholder="985 000 0000"
+      />
+
+      {/* CONTRASEÑA */}
+      <Text style={styles.group}>Seguridad</Text>
+
+      <FormInput
+        label="Contraseña"
+        icon="lock-closed-outline"
+        value={form.password}
+        onChangeText={(value) => setField("password", value)}
+        secureTextEntry={!showPassword}
+        rightIcon={showPassword ? "eye-outline" : "eye-off-outline"}
+        onRightIconPress={() => setShowPassword((value) => !value)}
+        placeholder="Mínimo 6 caracteres"
+        autoCapitalize="none"
+      />
+
+      {/* Indicador de longitud */}
+      <View style={styles.strength}>
+        {[0, 1, 2, 3].map((i) => (
+          <View
+            key={i}
+            style={[
+              styles.strengthBar,
+              form.password.length >= Math.ceil(((i + 1) * 6) / 4) && {
+                backgroundColor:
+                  form.password.length >= 6 ? COLORS.primary : COLORS.honey,
+              },
+            ]}
+          />
+        ))}
+        <Text style={styles.strengthText}>
+          {form.password.length >= 6
+            ? "Longitud correcta"
+            : `${Math.max(0, 6 - form.password.length)} caracteres más`}
         </Text>
-      </ScrollView>
-    </SafeAreaView>
+      </View>
+
+      <FormInput
+        label="Confirmar contraseña"
+        icon="shield-checkmark-outline"
+        value={form.confirmPassword}
+        onChangeText={(value) => setField("confirmPassword", value)}
+        secureTextEntry={!showPassword}
+        placeholder="Repite tu contraseña"
+        autoCapitalize="none"
+        error={
+          form.confirmPassword && form.confirmPassword !== form.password
+            ? "Las contraseñas no coinciden."
+            : undefined
+        }
+      />
+
+      {/* TÉRMINOS Y CONDICIONES */}
+      <TouchableOpacity
+        style={[styles.terms, aceptaTerminos && styles.termsActive]}
+        onPress={() => {
+          setAceptaTerminos((v) => !v);
+          setError("");
+        }}
+        accessibilityRole="checkbox"
+        accessibilityState={{ checked: aceptaTerminos }}
+        accessibilityLabel="Acepto los Términos y condiciones y el Aviso de privacidad"
+        activeOpacity={0.85}
+      >
+        <View style={[styles.check, aceptaTerminos && styles.checkOn]}>
+          {aceptaTerminos ? (
+            <Ionicons name="checkmark" size={16} color="white" />
+          ) : null}
+        </View>
+
+        <Text style={styles.termsText}>
+          Acepto los{" "}
+          <Text
+            style={styles.termsLink}
+            onPress={() =>
+              navigation.navigate("Terms", { desdeRegistro: true })
+            }
+            accessibilityRole="link"
+          >
+            Términos y condiciones y el Aviso de privacidad
+          </Text>{" "}
+          de KaabMap.
+        </Text>
+      </TouchableOpacity>
+
+      {/* ERROR */}
+      {error ? (
+        <View style={styles.errorBox}>
+          <Ionicons name="alert-circle-outline" size={18} color="#B42318" />
+          <Text style={styles.errorText}>{error}</Text>
+        </View>
+      ) : null}
+
+      <PrimaryButton
+        title="Crear cuenta"
+        icon="person-add-outline"
+        loading={loading}
+        onPress={handleRegister}
+        style={{ marginTop: 18 }}
+      />
+
+      <View style={styles.loginRow}>
+        <Text style={styles.loginText}>¿Ya tienes cuenta? </Text>
+        <TouchableOpacity onPress={() => navigation.navigate("Login")}>
+          <Text style={styles.link}>Inicia sesión</Text>
+        </TouchableOpacity>
+      </View>
+
+      <View style={styles.note}>
+        <Ionicons name="information-circle-outline" size={16} color={COLORS.gray} />
+        <Text style={styles.noteText}>
+          El personal de campo se crea o asigna desde el sistema administrativo.
+        </Text>
+      </View>
+    </AuthLayout>
   );
 }
+
+
+const styles = StyleSheet.create({
+  fotoBloque: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 14,
+    marginBottom: 18,
+  },
+  fotoCirculo: {
+    width: 84,
+    height: 84,
+    borderRadius: 42,
+    backgroundColor: COLORS.primarySoft,
+    borderWidth: 2,
+    borderColor: "#BFD8C4",
+    borderStyle: "dashed",
+    alignItems: "center",
+    justifyContent: "center",
+    overflow: "hidden",
+  },
+  fotoImagen: {
+    width: "100%",
+    height: "100%",
+  },
+  fotoTextos: {
+    flex: 1,
+    gap: 3,
+  },
+  fotoTitulo: {
+    color: COLORS.primaryDark,
+    fontSize: 15,
+    fontWeight: "900",
+  },
+  fotoAyuda: {
+    color: COLORS.gray,
+    fontSize: 12,
+    lineHeight: 17,
+  },
+  fotoQuitar: {
+    color: COLORS.error,
+    fontSize: 13,
+    fontWeight: "800",
+    marginTop: 4,
+  },
+  group: {
+    color: COLORS.primaryDark,
+    fontSize: 13,
+    fontWeight: "900",
+    letterSpacing: 0.5,
+    textTransform: "uppercase",
+    marginTop: 4,
+    marginBottom: 12,
+  },
+  row: {
+    flexDirection: "row",
+    gap: 10,
+  },
+  strength: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    marginTop: -6,
+    marginBottom: 14,
+  },
+  strengthBar: {
+    flex: 1,
+    height: 5,
+    borderRadius: 3,
+    backgroundColor: "#E6E1D5",
+  },
+  strengthText: {
+    marginLeft: 6,
+    color: COLORS.gray,
+    fontSize: 11,
+    fontWeight: "700",
+  },
+  terms: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 12,
+    padding: 14,
+    borderRadius: 18,
+    backgroundColor: "#F4F2EA",
+    borderWidth: 1.5,
+    borderColor: "transparent",
+    marginTop: 4,
+  },
+  termsActive: {
+    backgroundColor: COLORS.primarySoft,
+    borderColor: "#BFD8C4",
+  },
+  check: {
+    width: 24,
+    height: 24,
+    borderRadius: 8,
+    borderWidth: 2,
+    borderColor: "#B8B3A6",
+    alignItems: "center",
+    justifyContent: "center",
+    marginTop: 1,
+  },
+  checkOn: {
+    backgroundColor: COLORS.primary,
+    borderColor: COLORS.primary,
+  },
+  termsText: {
+    flex: 1,
+    fontSize: 13,
+    lineHeight: 20,
+    color: COLORS.text,
+  },
+  termsLink: {
+    color: COLORS.primary,
+    fontWeight: "800",
+    textDecorationLine: "underline",
+  },
+  errorBox: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginTop: 14,
+    borderRadius: 14,
+    padding: 12,
+    backgroundColor: "#FDECEC",
+  },
+  errorText: {
+    flex: 1,
+    color: "#B42318",
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  loginRow: {
+    flexDirection: "row",
+    justifyContent: "center",
+    marginTop: 20,
+  },
+  loginText: {
+    color: COLORS.gray,
+  },
+  link: {
+    color: COLORS.primary,
+    fontWeight: "900",
+  },
+  note: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    marginTop: 16,
+  },
+  noteText: {
+    flexShrink: 1,
+    color: COLORS.gray,
+    fontSize: 12,
+    textAlign: "center",
+  },
+});

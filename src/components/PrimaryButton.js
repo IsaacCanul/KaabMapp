@@ -26,16 +26,21 @@ export default function PrimaryButton({ title, onPress, icon, loading = false, d
 const styles = StyleSheet.create({
   button: {
     minHeight: 54,
-    borderRadius: 18,
+    borderRadius: 27,
     backgroundColor: COLORS.primary,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    paddingHorizontal: 18,
+    paddingHorizontal: 20,
+    boxShadow: "0px 6px 16px rgba(6, 73, 46, 0.22)",
   },
-  outline: { backgroundColor: COLORS.white, borderWidth: 1.2, borderColor: COLORS.primary },
+  outline: {
+    backgroundColor: COLORS.primarySoft,
+    borderWidth: 0,
+    boxShadow: "none",
+  },
   disabled: { opacity: 0.6 },
-  text: { color: COLORS.white, fontSize: 16, fontWeight: "800" },
+  text: { color: COLORS.white, fontSize: 16, fontWeight: "900" },
   textOutline: { color: COLORS.primary },
   icon: { marginRight: 7 },
 });

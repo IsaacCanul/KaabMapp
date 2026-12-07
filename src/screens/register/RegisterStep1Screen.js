@@ -11,6 +11,7 @@ import {
 } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import { Ionicons } from "@expo/vector-icons";
+import { Icono } from "../../components/BeeIcons";
 
 import RegisterLayout from "../../components/RegisterLayout";
 import PrimaryButton from "../../components/PrimaryButton";
@@ -19,8 +20,15 @@ import { useMeliponarioDraft } from "../../context/MeliponarioDraftContext";
 import { useAuth } from "../../context/AuthContext";
 import { COLORS } from "../../theme/colors";
 import { styles } from "./RegisterStep1Screen.styles";
+import { MAX_FOTOS, MIN_FOTOS } from "../../config/fotos";
+import { eliminarImagenRemota } from "../../services/meliponarioRemotePhotos";
 
-const MAX_IMAGES = 3;
+// Teléfono de contacto público: 7 a 30 caracteres (regla del backend).
+// El backend exige exactamente 10 dígitos (se aceptan espacios al escribir).
+const soloDigitos = (v) => String(v ?? "").replace(/\D/g, "");
+const TELEFONO_VALIDO = { test: (v) => /^\d{10}$/.test(soloDigitos(v)) };
+
+const MAX_IMAGES = MAX_FOTOS;
 
 // Lo que ofrece el meliponario. Define el color del marcador
 // y permite mostrarlo en el mapa público una vez aprobado.
@@ -29,19 +37,19 @@ const OFERTAS = [
     value: "visitas",
     label: "Visitas",
     help: "Recibe visitantes o recorridos.",
-    icon: "walk-outline",
+    icon: "bee:visita",
   },
   {
     value: "miel",
     label: "Venta de miel",
     help: "Vende miel u otros productos.",
-    icon: "flask-outline",
+    icon: "bee:gota",
   },
   {
     value: "ambos",
     label: "Ambas",
     help: "Recibe visitas y vende miel.",
-    icon: "star-outline",
+    icon: "bee:panal",
   },
 ];
 
@@ -91,6 +99,12 @@ export default function RegisterStep1Screen({ navigation }) {
   const authProfile = profile || perfil || null;
 
   const responsableNombre = useMemo(() => {
+    // Al editar un aprobado, el responsable es el dueño del meliponario
+    // (puede editarlo el trabajador de campo que lo aprobó).
+    if (draft?.modoEdicion && draft?.responsableNombre) {
+      return draft.responsableNombre;
+    }
+
     const nombre =
       authProfile?.nombre?.trim?.() || "";
 
@@ -111,7 +125,7 @@ export default function RegisterStep1Screen({ navigation }) {
       `${metaNombre} ${metaApellidos}`.trim() ||
       "Usuario"
     );
-  }, [authProfile, user]);
+  }, [authProfile, user, draft?.modoEdicion, draft?.responsableNombre]);
 
   const [nombre, setNombre] = useState(
     draft?.nombre || ""
@@ -133,37 +147,61 @@ export default function RegisterStep1Screen({ navigation }) {
     ofertaDesdeDraft(draft)
   );
 
+  // Contacto que se mostrará en el mapa público. El teléfono es
+  // obligatorio para publicar; el nombre es opcional. Puede ser del
+  // responsable, una cooperativa o quien atienda.
+  const [telefonoContacto, setTelefonoContacto] = useState(
+    draft?.telefonoContacto ??
+      (draft?.modoEdicion ? "" : String(authProfile?.telefono ?? ""))
+  );
+
+  const [nombreContacto, setNombreContacto] = useState(
+    draft?.nombreContacto ?? ""
+  );
+
+  // El trabajador de campo no cambia el contacto del dueño.
+  const pideContacto = draft?.modoEdicion !== "verificacion";
+  const [borrando, setBorrando] = useState(null);
+
   const suggestedName =
     `Meliponario de ${responsableNombre}`;
 
-  const pickImage = async () => {
+  // origen: "camara" (tomar la foto en el momento) o "galeria".
+  const pickImage = async (origen = "galeria") => {
     if (imagenes.length >= MAX_IMAGES) {
       aviso(
         "Límite alcanzado",
-        "Solo puedes seleccionar tres fotografías."
+        `Puedes agregar hasta ${MAX_IMAGES} fotografías.`
       );
       return;
     }
 
     try {
-      const permiso =
-        await ImagePicker.requestMediaLibraryPermissionsAsync();
+      const camara = origen === "camara";
+      const permiso = camara
+        ? await ImagePicker.requestCameraPermissionsAsync()
+        : await ImagePicker.requestMediaLibraryPermissionsAsync();
 
       if (!permiso.granted) {
         aviso(
           "Permiso requerido",
-          "Se requiere acceso a tus fotografías."
+          camara
+            ? "Se requiere acceso a la cámara para tomar la foto."
+            : "Se requiere acceso a tus fotografías."
         );
         return;
       }
 
-      const resultado =
-        await ImagePicker.launchImageLibraryAsync({
-          mediaTypes: ["images"],
-          allowsEditing: true,
-          quality: 0.8,
-          aspect: [4, 3],
-        });
+      const opciones = {
+        mediaTypes: ["images"],
+        allowsEditing: true,
+        quality: 0.8,
+        aspect: [4, 3],
+      };
+
+      const resultado = camara
+        ? await ImagePicker.launchCameraAsync(opciones)
+        : await ImagePicker.launchImageLibraryAsync(opciones);
 
       if (resultado.canceled) return;
 
@@ -190,19 +228,40 @@ export default function RegisterStep1Screen({ navigation }) {
     }
   };
 
-  const removeImage = (index) => {
+  const removeImage = async (index) => {
     const foto = imagenes[index];
 
-    if (foto?.remoteId || foto?.ruta_storage) {
-      aviso(
-        "Imagen almacenada en Supabase",
-        "La eliminación de una fotografía remota requiere la función autorizada del backend. No se quitará solo del formulario."
-      );
-      return;
+    // Borrador: una foto ya subida se borra del servidor
+    // (eliminar_imagen_meliponario). En una solicitud de cambios o en la
+    // verificación solo se marca para retirarla cuando se apruebe.
+    if ((foto?.remoteId || foto?.ruta_storage) && !draft?.modoEdicion) {
+      if (borrando !== null) return;
+      setBorrando(index);
+
+      try {
+        await eliminarImagenRemota(foto);
+      } catch (error) {
+        aviso(
+          "No se pudo borrar la fotografía",
+          error?.message ?? "Intenta de nuevo."
+        );
+        return;
+      } finally {
+        setBorrando(null);
+      }
     }
 
     setImagenes((anteriores) =>
       anteriores.filter((_, i) => i !== index)
+    );
+  };
+
+  // Descripción breve y opcional de cada foto nueva.
+  const describirFoto = (index, texto) => {
+    setImagenes((anteriores) =>
+      anteriores.map((foto, i) =>
+        i === index ? { ...foto, descripcion: texto } : foto
+      )
     );
   };
 
@@ -215,7 +274,47 @@ export default function RegisterStep1Screen({ navigation }) {
       return;
     }
 
+    // En la verificación, si no se pudieron ver todas las fotos del
+    // servidor, cuentan también las que no se muestran.
+    const totalFotos = draft?.fotosIncompletas
+      ? Number(draft?.totalFotosServidor ?? 0) +
+        imagenes.filter((f) => !f?.remoteId).length
+      : imagenes.length;
+
+    if (totalFotos < MIN_FOTOS) {
+      aviso(
+        "Faltan fotografías",
+        `Agrega al menos ${MIN_FOTOS} fotografías del meliponario ` +
+        `(llevas ${imagenes.length}).`
+      );
+      return;
+    }
+
+    const telefono = telefonoContacto.trim();
+    const contacto = nombreContacto.trim();
+
+    if (pideContacto && !TELEFONO_VALIDO.test(telefono)) {
+      aviso(
+        "Teléfono de contacto",
+        "Escribe un teléfono de contacto de 10 dígitos, por ejemplo " +
+        "985 123 4567. Es obligatorio para que tu meliponario aparezca " +
+        "en el mapa."
+      );
+      return;
+    }
+
+    if (pideContacto && contacto && (contacto.length < 3 || contacto.length > 180)) {
+      aviso(
+        "Nombre de contacto",
+        "El nombre de contacto debe tener de 3 a 180 caracteres, o déjalo vacío."
+      );
+      return;
+    }
+
     updateDraft({
+      ...(pideContacto
+        ? { telefonoContacto: telefono, nombreContacto: contacto }
+        : {}),
       nombre: nombre.trim(),
       descripcion: descripcion.trim(),
       imagenes,
@@ -233,7 +332,13 @@ export default function RegisterStep1Screen({ navigation }) {
     <RegisterLayout
       navigation={navigation}
       step={1}
-      title="Registrar meliponario"
+      title={
+        draft?.modoEdicion === "verificacion"
+          ? "Verificar datos"
+          : draft?.modoEdicion === "aprobado"
+            ? "Solicitar cambios"
+            : "Registrar meliponario"
+      }
       subtitle="Información general"
     >
       <ScrollView
@@ -280,6 +385,30 @@ export default function RegisterStep1Screen({ navigation }) {
           </Text>
         </View>
 
+        {pideContacto && (
+          <>
+            <Text style={styles.label}>
+              Teléfono de contacto
+            </Text>
+
+            <TextInput
+              value={telefonoContacto}
+              onChangeText={setTelefonoContacto}
+              placeholder="Ej. 985 123 4567"
+              placeholderTextColor={COLORS.gray}
+              keyboardType="phone-pad"
+              maxLength={14}
+              style={styles.input}
+              accessibilityLabel="Teléfono de contacto"
+            />
+
+            <Text style={styles.helpText}>
+              10 dígitos. Se mostrará en el mapa público cuando tu
+              meliponario esté aprobado y su ficha técnica también.
+            </Text>
+          </>
+        )}
+
         <Text style={styles.label}>
           Descripción corta
         </Text>
@@ -322,9 +451,9 @@ export default function RegisterStep1Screen({ navigation }) {
                 accessibilityState={{ checked: activa }}
                 accessibilityLabel={opcion.label}
               >
-                <Ionicons
+                <Icono
                   name={opcion.icon}
-                  size={22}
+                  size={26}
                   color={
                     activa
                       ? COLORS.white
@@ -375,68 +504,117 @@ export default function RegisterStep1Screen({ navigation }) {
         </Text>
 
         <Text style={styles.helpText}>
-          Puedes seleccionar hasta 3 imágenes.
-          Se subirán al guardar el borrador.
-          
-          Debes cargar al menos 1 imagen.
+          Agrega de {MIN_FOTOS} a {MAX_IMAGES} fotografías. A cada una le
+          puedes poner una descripción breve (opcional). Se subirán al
+          guardar.
         </Text>
 
-        <View style={styles.imagesGrid}>
-          {Array.from({ length: MAX_IMAGES }).map(
-            (_, index) => {
-              const foto = imagenes[index];
-              const uri = foto?.uri;
+        <Text
+          style={[
+            styles.photoCounter,
+            imagenes.length >= MIN_FOTOS && styles.photoCounterOk,
+          ]}
+        >
+          {imagenes.length} de {MAX_IMAGES} fotos
+          {imagenes.length < MIN_FOTOS
+            ? MIN_FOTOS - imagenes.length === 1
+              ? " · falta 1 obligatoria"
+              : ` · faltan ${MIN_FOTOS - imagenes.length} obligatorias`
+            : " · listo"}
+        </Text>
 
-              if (uri) {
-                return (
-                  <View
-                    key={index}
-                    style={styles.imageCard}
-                  >
-                    <Image
-                      source={{ uri }}
-                      style={styles.imagePreview}
+        {/* Una fila por foto: miniatura + descripción opcional. */}
+        <View style={styles.photoList}>
+          {imagenes.map((foto, index) => {
+            // En una solicitud de cambios también se puede cambiar la
+            // descripción de una foto ya publicada.
+            const remota =
+              Boolean(foto?.remoteId || foto?.ruta_storage) &&
+              !draft?.modoEdicion;
+
+            return (
+              <View key={`${index}-${foto?.uri}`} style={styles.photoRow}>
+                <Image
+                  source={{ uri: foto?.uri }}
+                  style={styles.photoThumb}
+                  accessibilityLabel={`Fotografía ${index + 1}`}
+                />
+
+                <View style={styles.photoInfo}>
+                  <Text style={styles.photoLabel}>
+                    Foto {index + 1}
+                    {index < MIN_FOTOS ? " · obligatoria" : ""}
+                  </Text>
+
+                  {remota ? (
+                    <Text style={styles.photoSaved}>
+                      {foto?.descripcion
+                        ? foto.descripcion
+                        : "Ya guardada, sin descripción."}
+                    </Text>
+                  ) : (
+                    <TextInput
+                      value={foto?.descripcion ?? ""}
+                      onChangeText={(texto) => describirFoto(index, texto)}
+                      placeholder="Descripción breve (opcional)"
+                      placeholderTextColor={COLORS.gray}
+                      maxLength={120}
+                      style={styles.photoInput}
+                      accessibilityLabel={`Descripción de la foto ${index + 1}`}
                     />
+                  )}
+                </View>
 
-                    <TouchableOpacity
-                      style={styles.removeButton}
-                      accessibilityLabel={
-                        `Quitar fotografía ${index + 1}`
-                      }
-                      onPress={() => removeImage(index)}
-                    >
-                      <Ionicons
-                        name="close"
-                        size={16}
-                        color="#FFFFFF"
-                      />
-                    </TouchableOpacity>
-                  </View>
-                );
-              }
-
-              return (
                 <TouchableOpacity
-                  key={index}
-                  style={styles.uploadCard}
-                  onPress={pickImage}
+                  style={[styles.photoRemove, borrando === index && { opacity: 0.4 }]}
+                  accessibilityLabel={`Quitar fotografía ${index + 1}`}
+                  onPress={() => removeImage(index)}
+                  disabled={borrando !== null}
+                  hitSlop={8}
                 >
-                  <Ionicons
-                    name="image-outline"
-                    size={28}
-                    color={COLORS.primaryDark}
-                  />
-
-                  <Text style={styles.uploadTitle}>
-                    Agregar foto
-                  </Text>
-
-                  <Text style={styles.uploadSubtitle}>
-                    {index + 1} de {MAX_IMAGES}
-                  </Text>
+                  <Ionicons name="trash-outline" size={20} color="#B42318" />
                 </TouchableOpacity>
-              );
-            }
+              </View>
+            );
+          })}
+
+          {imagenes.length < MAX_IMAGES && (
+            <View style={styles.uploadRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.uploadTitle}>
+                  Agregar foto
+                </Text>
+
+                <Text style={styles.uploadSubtitle}>
+                  {imagenes.length < MIN_FOTOS
+                    ? "Obligatoria"
+                    : `Opcional · puedes agregar ${MAX_IMAGES - imagenes.length} más`}
+                </Text>
+
+                <View style={{ flexDirection: "row", gap: 8, marginTop: 10 }}>
+                  {Platform.OS !== "web" && (
+                    <TouchableOpacity
+                      style={fotoBoton}
+                      onPress={() => pickImage("camara")}
+                      accessibilityRole="button"
+                      accessibilityLabel="Tomar foto con la cámara"
+                    >
+                      <Ionicons name="camera-outline" size={18} color={COLORS.primaryDark} />
+                      <Text style={fotoBotonTexto}>Tomar foto</Text>
+                    </TouchableOpacity>
+                  )}
+                  <TouchableOpacity
+                    style={fotoBoton}
+                    onPress={() => pickImage("galeria")}
+                    accessibilityRole="button"
+                    accessibilityLabel="Elegir foto de la galería"
+                  >
+                    <Ionicons name="images-outline" size={18} color={COLORS.primaryDark} />
+                    <Text style={fotoBotonTexto}>Galería</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            </View>
           )}
         </View>
 
@@ -448,3 +626,18 @@ export default function RegisterStep1Screen({ navigation }) {
     </RegisterLayout>
   );
 }
+
+// Botones de origen de la foto (cámara o galería).
+const fotoBoton = {
+  flex: 1,
+  flexDirection: "row",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: 6,
+  height: 42,
+  borderRadius: 21,
+  borderWidth: 1.5,
+  borderColor: "#075A3D",
+  backgroundColor: "white",
+};
+const fotoBotonTexto = { color: "#075A3D", fontWeight: "800", fontSize: 14 };

@@ -24,6 +24,15 @@ import InspectionsScreen
 import InspectionFormScreen
   from "../../screens/inspections/InspectionFormScreen";
 
+import ReportesScreen
+  from "../../screens/profile/ReportesScreen";
+
+import DashboardScreen
+  from "../../screens/profile/DashboardScreen";
+
+import HelpScreen
+  from "../../screens/profile/HelpScreen";
+
 const Stack = createNativeStackNavigator();
 
 function AccountHome(props) {
@@ -31,7 +40,7 @@ function AccountHome(props) {
 
   return isAuthenticated
     ? <ProfileScreen {...props} />
-    : <GuestAccountScreen />;
+    : <GuestAccountScreen {...props} />;
 }
 
 export default function AccountStack() {
@@ -62,6 +71,21 @@ export default function AccountStack() {
       <Stack.Screen
         name="InspectionForm"
         component={InspectionFormScreen}
+      />
+
+      <Stack.Screen
+        name="Reportes"
+        component={ReportesScreen}
+      />
+
+      <Stack.Screen
+        name="Dashboard"
+        component={DashboardScreen}
+      />
+
+      <Stack.Screen
+        name="Help"
+        component={HelpScreen}
       />
     </Stack.Navigator>
   );

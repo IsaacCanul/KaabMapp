@@ -3,13 +3,13 @@
 import { Platform } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as FileSystem from "expo-file-system/legacy";
-import { supabase } from "../lib/supabase";
+import { getSesionConRespaldo, supabase } from "../lib/supabase";
 
 const PREFIJO = "kaabmap:productos-locales:v1:";
 const CARPETA = `${FileSystem.documentDirectory ?? ""}kaabmap-productos/`;
 
 async function idUsuario() {
-  const { data, error } = await supabase.auth.getSession();
+  const { data, error } = await getSesionConRespaldo();
   if (error) throw error;
   const id = data?.session?.user?.id;
   if (!id) throw new Error("Inicia sesión para administrar productos.");

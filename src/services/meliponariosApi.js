@@ -1,4 +1,5 @@
 import {
+  getSesionConRespaldo,
   supabase,
 } from "../lib/supabase";
 
@@ -6,6 +7,10 @@ import {
   getLocalidadesByIdsRequest,
   getMunicipiosRequest,
 } from "./ubicacionesApi";
+
+import {
+  urlEspecie,
+} from "./especiesMultimedia";
 
 
 /* =====================================================
@@ -88,7 +93,7 @@ async function latestSolicitudes(ids) {
           "solicitudes_meliponario"
         )
         .select(
-          "id,meliponario_id,estado,numero_intento,observaciones_cliente,fecha_envio,fecha_resolucion"
+          "id,meliponario_id,estado,numero_intento,observaciones_cliente,fecha_envio,fecha_resolucion,fecha_actualizacion"
         )
         .in(
           "meliponario_id",
@@ -231,6 +236,16 @@ export async function getMisMeliponariosRequest() {
       )
     );
 
+  // ¿Tiene ubicación GPS guardada? (requisito para publicar)
+  const { data: ubicaciones } = await supabase
+    .from("ubicaciones_meliponarios")
+    .select("meliponario_id")
+    .in("meliponario_id", records.map((item) => item.id));
+
+  const conUbicacion = new Set(
+    (ubicaciones ?? []).map((u) => String(u.meliponario_id))
+  );
+
   const enriched =
     records.map((item) => ({
       ...item,
@@ -244,6 +259,9 @@ export async function getMisMeliponariosRequest() {
         status.get(
           String(item.id)
         )?.estado ?? null,
+
+      tiene_ubicacion:
+        conUbicacion.has(String(item.id)),
     }));
 
   return enrichLocalidades(
@@ -258,7 +276,7 @@ export async function getMisMeliponariosRequest() {
 
 export async function getMeliponariosRequest() {
   const { data, error } =
-    await supabase.auth.getSession();
+    await getSesionConRespaldo();
 
   if (error) {
     throw error;
@@ -414,7 +432,7 @@ export async function getMeliponarioByIdRequest(
     } = await supabase
       .from("especies")
       .select(
-        "id,nombre_comun,nombre_cientifico"
+        "id,nombre_comun,nombre_cientifico,imagen_storage,audio_storage"
       )
       .in(
         "id",
@@ -461,6 +479,13 @@ export async function getMeliponarioByIdRequest(
         nombreCientifico:
           info?.nombre_cientifico ??
           "",
+
+        // Imagen y zumbido (bucket público kaabmap-especies).
+        imagen:
+          urlEspecie(info?.imagen_storage),
+
+        audio:
+          urlEspecie(info?.audio_storage),
 
         cajasTecnificadas:
           Number(

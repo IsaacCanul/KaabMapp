@@ -1,6 +1,8 @@
 import * as Crypto from "expo-crypto";
 
-import { supabase } from "../lib/supabase";
+import { getSesionConRespaldo, supabase } from "../lib/supabase";
+import { MENSAJE_SIN_CONEXION } from "../lib/redSinConexion";
+import { guardarProductoMeliponarioRequest } from "./meliponarioClienteApi";
 
 import {
   construirFormularioBackend,
@@ -27,6 +29,17 @@ import {
 
 
 const inFlight = new Set();
+
+// Registros del teléfono que el usuario está editando en esta sesión:
+// no se suben solos mientras tanto (se evita subir una versión vieja y
+// duplicarlo al guardar la nueva). Vive en memoria: si se cierra la
+// app, el registro vuelve a subirse normalmente.
+const enEdicion = new Set();
+
+export function liberarEdicionLocal(jobId) {
+  if (jobId) enEdicion.delete(jobId);
+  else enEdicion.clear();
+}
 
 let syncAllPromise = null;
 
@@ -62,7 +75,7 @@ export function getRegistrationErrorMessage(error) {
 
 async function currentSessionUser() {
   const { data, error } =
-    await supabase.auth.getSession();
+    await getSesionConRespaldo();
 
   if (error) throw error;
 
@@ -82,7 +95,7 @@ async function currentSessionUser() {
 
 export async function getPendingRegistrations() {
   const { data } =
-    await supabase.auth.getSession();
+    await getSesionConRespaldo();
 
   const userId = data?.session?.user?.id;
 
@@ -135,6 +148,14 @@ export async function getPendingRegistrationDraft(
       "Este borrador inició su sincronización. Consulta su estado antes de editarlo."
     );
   }
+
+  if (inFlight.has(job.id)) {
+    throw new Error(
+      "Este registro se está subiendo en este momento. Espera a que termine."
+    );
+  }
+
+  enEdicion.add(job.id);
 
   const imagenes =
     await readPendingRegistrationPhotos(
@@ -262,6 +283,7 @@ export async function enqueueMeliponarioRegistration(
     await addJob(job);
 
     if (oldJob) {
+      enEdicion.delete(oldJob.id);
       await removeJob(oldJob.id);
 
       await discardPendingPhotos(
@@ -317,7 +339,7 @@ export async function discardRegistrationJob(
     ].includes(job.status)
   ) {
     throw new Error(
-      "No se puede descartar: la creación ya pudo llegar al servidor."
+      "No se puede descartar: es posible que el registro ya se haya guardado. Revisa Mis registros."
     );
   }
 
@@ -325,6 +347,7 @@ export async function discardRegistrationJob(
     status: "cancelled",
   });
 
+  enEdicion.delete(jobId);
   await removeJob(jobId);
 
   await discardPendingPhotos(jobId);
@@ -338,7 +361,7 @@ export async function discardRegistrationJob(
 export async function syncRegistrationJob(
   jobId
 ) {
-  if (inFlight.has(jobId)) {
+  if (inFlight.has(jobId) || enEdicion.has(jobId)) {
     return {
       synced: false,
       busy: true,
@@ -399,7 +422,7 @@ export async function syncRegistrationJob(
         status: "needs_action",
 
         lastError:
-          "No se confirmó la creación en Supabase. Verifica Mis registros antes de reintentar.",
+          "No se pudo confirmar que el registro se guardó. Revisa Mis registros antes de reintentar.",
       });
 
       return {
@@ -452,7 +475,7 @@ export async function syncRegistrationJob(
         typeof serverId !== "string"
       ) {
         throw new Error(
-          "La RPC no devolvió el identificador del borrador."
+          "No se pudo confirmar el borrador. Inténtalo de nuevo."
         );
       }
 
@@ -467,7 +490,7 @@ export async function syncRegistrationJob(
 
     if (!serverId) {
       throw new Error(
-        "El borrador no tiene identificador de Supabase."
+        "El borrador todavía no se ha guardado en tu cuenta."
       );
     }
 
@@ -475,6 +498,15 @@ export async function syncRegistrationJob(
       job.id,
       serverId
     );
+
+    // Productos elegidos sin conexión (si alguno falla, el cliente lo
+    // puede agregar después desde «Mis productos»).
+    for (const [productoId, estado] of Object.entries(job.draft?.productos ?? {})) {
+      if (!estado) continue;
+      await guardarProductoMeliponarioRequest(serverId, productoId, estado).catch((e) =>
+        console.warn("PRODUCTO PENDIENTE:", e?.message)
+      );
+    }
 
     await removeJob(job.id);
 
@@ -491,6 +523,19 @@ export async function syncRegistrationJob(
         "22023",
         "42501",
       ].includes(error?.code);
+
+      // Sin señal la petición nunca llegó al servidor: no hay duda
+      // de creación y el registro vuelve a quedar pendiente.
+      const sinRed = String(error?.message ?? "").includes(MENSAJE_SIN_CONEXION);
+
+      if (sinRed) {
+        await updateJob(jobId, {
+          status: job.status === "photos_pending" ? "photos_pending" : "pending",
+          stage: job.serverMeliponarioId ? job.stage : "not_started",
+          lastError: MENSAJE_SIN_CONEXION,
+        });
+        return { synced: false, offline: true, message: MENSAJE_SIN_CONEXION };
+      }
 
       const ambiguousCreate =
         !job.serverMeliponarioId &&

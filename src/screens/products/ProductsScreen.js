@@ -1,232 +1,348 @@
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useMemo, useState } from "react";
 import {
-  ActivityIndicator, Alert, FlatList, Image, Platform,
-  StyleSheet, Text, TouchableOpacity, View,
+  ActivityIndicator,
+  Image,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
-import PrimaryButton from "../../components/PrimaryButton";
+
+import ModernHeader, { UI } from "../../components/ModernHeader";
+import BeeIcon from "../../components/BeeIcons";
+import FilterSelect from "../../components/FilterSelect";
+import { listarMeliponariosParaProductosRequest } from "../../services/productosApi";
 import {
-  eliminarProductoRequest,
-  listarMeliponariosParaProductosRequest,
-  listarProductosRequest,
-  obtenerFotosProductosRequest,
-} from "../../services/productosApi";
-import { COLORS } from "../../theme/colors";
+  guardarProductoMeliponarioRequest,
+  listarCatalogoProductosRequest,
+} from "../../services/meliponarioClienteApi";
+import {
+  DISPONIBILIDAD_PRODUCTO,
+  listarProductosMeliponarioRequest,
+} from "../../services/meliponariosPublicosApi";
 
-function confirmarBorrado(nombre) {
-  if (Platform.OS === "web") {
-    return Promise.resolve(Boolean(globalThis.confirm?.(`¿Eliminar ${nombre}?`)));
-  }
-  return new Promise((resolve) => {
-    Alert.alert("Eliminar producto", `¿Quieres eliminar «${nombre}»?`, [
-      { text: "Cancelar", style: "cancel", onPress: () => resolve(false) },
-      { text: "Eliminar", style: "destructive", onPress: () => resolve(true) },
-    ], { cancelable: true, onDismiss: () => resolve(false) });
-  });
-}
+const ESTADOS = ["disponible", "bajo_pedido", "no_disponible"];
 
+/*
+ * Productos que ofrece cada meliponario. El administrador mantiene el
+ * catálogo (nombre, descripción y foto); aquí el productor elige cuáles
+ * ofrece y su disponibilidad. KaabMap no maneja precios ni pagos.
+ */
 export default function ProductsScreen({ navigation, route }) {
-  const [productos, setProductos] = useState([]);
   const [meliponarios, setMeliponarios] = useState([]);
-  const [fotos, setFotos] = useState({});
+  const [seleccionado, setSeleccionado] = useState(route.params?.meliponarioId ?? null);
+  const [catalogo, setCatalogo] = useState([]);
+  const [ofrecidos, setOfrecidos] = useState({}); // producto_id -> estado
   const [cargando, setCargando] = useState(true);
-  const [borrando, setBorrando] = useState(null);
+  const [cargandoProductos, setCargandoProductos] = useState(false);
+  const [guardando, setGuardando] = useState(null);
   const [error, setError] = useState("");
-  const meliponarioInicial = route.params?.meliponarioId ?? null;
-  const [filtro, setFiltro] = useState(meliponarioInicial);
 
-  const cargar = useCallback(async () => {
-    setCargando(true);
+  // Meliponarios del usuario y catálogo general.
+  useFocusEffect(
+    useCallback(() => {
+      let activo = true;
+      (async () => {
+        setCargando(true);
+        setError("");
+        try {
+          const [mis, cat] = await Promise.all([
+            listarMeliponariosParaProductosRequest(),
+            listarCatalogoProductosRequest(),
+          ]);
+          if (!activo) return;
+          setMeliponarios(mis);
+          setCatalogo(cat);
+          setSeleccionado((s) => s ?? mis[0]?.id ?? null);
+        } catch (e) {
+          if (activo) setError(e?.message ?? "No se pudieron consultar los productos.");
+        } finally {
+          if (activo) setCargando(false);
+        }
+      })();
+      return () => {
+        activo = false;
+      };
+    }, [])
+  );
+
+  // Productos ya configurados del meliponario elegido.
+  useFocusEffect(
+    useCallback(() => {
+      if (!seleccionado) return undefined;
+      let activo = true;
+      setCargandoProductos(true);
+      listarProductosMeliponarioRequest(seleccionado)
+        .then((lista) => {
+          if (!activo) return;
+          setOfrecidos(Object.fromEntries(lista.map((p) => [p.producto_id, p.estado])));
+        })
+        .catch((e) => activo && setError(e?.message ?? "No se pudieron cargar sus productos."))
+        .finally(() => activo && setCargandoProductos(false));
+      return () => {
+        activo = false;
+      };
+    }, [seleccionado])
+  );
+
+  const cambiar = async (productoId, estado) => {
+    if (!seleccionado || ofrecidos[productoId] === estado) return;
+    setGuardando(productoId);
     setError("");
     try {
-      const [misMeliponarios, listado] = await Promise.all([
-        listarMeliponariosParaProductosRequest(),
-        listarProductosRequest(),
-      ]);
-      setMeliponarios(misMeliponarios);
-      setProductos(listado);
-      setFotos(await obtenerFotosProductosRequest(listado));
-    } catch (err) {
-      setError(err?.message ?? "No se pudieron consultar los productos.");
-      setProductos([]);
+      await guardarProductoMeliponarioRequest(seleccionado, productoId, estado);
+      setOfrecidos((o) => ({ ...o, [productoId]: estado }));
+    } catch (e) {
+      setError(e?.message ?? "No se pudo guardar.");
     } finally {
-      setCargando(false);
-    }
-  }, []);
-
-  useFocusEffect(useCallback(() => { cargar(); }, [cargar]));
-
-  const nombres = Object.fromEntries(meliponarios.map((m) => [String(m.id), m.nombre]));
-  const visibles = filtro ? productos.filter((p) => String(p.meliponario_id) === String(filtro)) : productos;
-
-  const borrar = async (producto) => {
-    if (!await confirmarBorrado(producto.nombre)) return;
-    setBorrando(producto.id);
-    setError("");
-    try {
-      await eliminarProductoRequest(producto);
-      await cargar();
-    } catch (err) {
-      setError(err?.message ?? "No se pudo eliminar el producto.");
-    } finally {
-      setBorrando(null);
+      setGuardando(null);
     }
   };
 
+  const resumen = useMemo(() => {
+    const valores = Object.values(ofrecidos);
+    return {
+      ofrecidos: valores.length,
+      disponibles: valores.filter((v) => v === "disponible").length,
+    };
+  }, [ofrecidos]);
+
   return (
-    <SafeAreaView style={styles.screen} edges={["top"]}>
-      <FlatList
-        data={visibles}
-        keyExtractor={(item) => String(item.id)}
-        refreshing={cargando && productos.length > 0}
-        onRefresh={cargar}
-        contentContainerStyle={styles.content}
-        ListHeaderComponent={
-          <>
-            <View style={styles.header}>
-              <TouchableOpacity onPress={() => navigation.goBack()} accessibilityLabel="Volver">
-                <Ionicons name="chevron-back" size={24} color={COLORS.primaryDark} />
-              </TouchableOpacity>
-              <Text style={styles.title}>Mis productos</Text>
-            </View>
-            <Text style={styles.subtitle}>
-              Administra la disponibilidad y el punto de venta de cada meliponario.
-              KaabMap no procesa compras, precios ni pagos.
-            </Text>
-            {meliponarios.length > 1 && (
-              <View style={styles.filterContainer}>
-                <Text style={styles.filterLabel}>Filtrar por meliponario</Text>
-                <View style={styles.chips}>
-                  <TouchableOpacity
-                    style={[styles.chip, !filtro && styles.chipActive]}
-                    onPress={() => setFiltro(null)}
-                  >
-                    <Text style={[styles.chipText, !filtro && styles.chipTextActive]}>Todos</Text>
-                  </TouchableOpacity>
-                  {meliponarios.map((m) => (
-                    <TouchableOpacity
-                      key={m.id}
-                      style={[styles.chip, filtro === m.id && styles.chipActive]}
-                      onPress={() => setFiltro(m.id)}
-                    >
-                      <Text style={[styles.chipText, filtro === m.id && styles.chipTextActive]}>{m.nombre}</Text>
-                    </TouchableOpacity>
-                  ))}
-                </View>
-              </View>
-            )}
-            {!!error && <Text style={styles.error}>{error}</Text>}
-            {cargando && productos.length === 0 && (
-              <ActivityIndicator style={styles.loader} color={COLORS.primary} />
-            )}
-          </>
-        }
-        renderItem={({ item }) => (
-          <View style={styles.card}>
-            {fotos[String(item.id)] ? (
-              <Image style={styles.photo} source={{ uri: fotos[String(item.id)] }} />
-            ) : (
-              <View style={styles.icon}>
-                <Ionicons name="cube-outline" size={24} color={COLORS.honey} />
-              </View>
-            )}
-            <View style={styles.info}>
-              <Text style={styles.name}>{item.nombre}</Text>
-              <Text style={styles.meta}>{[item.presentacion, item.cantidad].filter(Boolean).join(" · ")} · {nombres[String(item.meliponario_id)] ?? "Meliponario"}</Text>
-              <Text style={styles.meta}>
-                {item.punto_venta_tipo === "Punto de venta externo"
-                  ? item.punto_venta_nombre
-                  : "En el meliponario"}
-              </Text>
-              {!!item.punto_venta_direccion && <Text style={styles.meta} numberOfLines={2}>
-                {item.punto_venta_direccion}
-              </Text>}
-              {!!item.punto_venta_referencias && <Text style={styles.meta} numberOfLines={2}>
-                Referencia: {item.punto_venta_referencias}
-              </Text>}
-              <Text style={[styles.status, item.disponibilidad !== "Disponible" && styles.statusOff]}>
-                {item.disponibilidad}
-              </Text>
-            </View>
-            <View style={styles.actions}>
-              <TouchableOpacity
-                accessibilityLabel={`Editar ${item.nombre}`}
-                onPress={() => navigation.navigate("ProductForm", { product: item })}
-                style={styles.action}
-              >
-                <Ionicons name="create-outline" size={23} color={COLORS.primary} />
-              </TouchableOpacity>
-              <TouchableOpacity
-                accessibilityLabel={`Eliminar ${item.nombre}`}
-                disabled={borrando === item.id}
-                onPress={() => borrar(item)}
-                style={styles.action}
-              >
-                {borrando === item.id ? <ActivityIndicator color={COLORS.error} /> : (
-                  <Ionicons name="trash-outline" size={22} color={COLORS.error} />
-                )}
-              </TouchableOpacity>
-            </View>
+    <View style={styles.screen}>
+      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+        <ModernHeader
+          eyebrow="MIS PRODUCTOS"
+          title="Productos"
+          subtitle="Elige qué ofrece cada meliponario y su disponibilidad. KaabMap no maneja precios ni pagos."
+          onBack={() => navigation.goBack()}
+          overlap
+        />
+
+        <View style={styles.summary}>
+          <View style={styles.summaryItem}>
+            <Text style={styles.summaryValue}>{resumen.ofrecidos}</Text>
+            <Text style={styles.summaryLabel}>Ofrecidos</Text>
           </View>
-        )}
-        ListEmptyComponent={!cargando && !error && (
-          <View style={styles.empty}>
-            <Ionicons name="cube-outline" size={30} color={COLORS.gray} />
-            <Text style={styles.emptyText}>
-              {meliponarios.length === 0
-                ? "Primero debes registrar un meliponario en tu cuenta."
-                : "Todavía no tienes productos en este listado."}
-            </Text>
+          <View style={styles.summaryDivider} />
+          <View style={styles.summaryItem}>
+            <Text style={[styles.summaryValue, { color: "#257849" }]}>{resumen.disponibles}</Text>
+            <Text style={styles.summaryLabel}>Disponibles</Text>
           </View>
-        )}
-        ListFooterComponent={
-          <View style={styles.footer}>
-            <PrimaryButton
-              title="Agregar producto"
-              icon="add-outline"
-              disabled={cargando || meliponarios.length === 0}
-              onPress={() => navigation.navigate("ProductForm", { meliponarioId: filtro })}
+          <View style={styles.summaryDivider} />
+          <View style={styles.summaryItem}>
+            <Text style={styles.summaryValue}>{catalogo.length}</Text>
+            <Text style={styles.summaryLabel}>En catálogo</Text>
+          </View>
+        </View>
+
+        <View style={styles.inner}>
+          {meliponarios.length > 0 && (
+            <View style={styles.selector}>
+              <Text style={styles.selectorLabel}>¿A qué meliponario le agregas productos?</Text>
+              <FilterSelect
+                label="Meliponario"
+                icon="bee:jobon"
+                value={seleccionado}
+                options={meliponarios.map((m) => ({ value: m.id, label: m.nombre }))}
+                onChange={setSeleccionado}
+                searchable={meliponarios.length > 3}
+                disabled={meliponarios.length < 2}
+              />
+            </View>
+          )}
+
+          {!!error && (
+            <View style={styles.error}>
+              <Ionicons name="alert-circle-outline" size={18} color="#B42318" />
+              <Text style={styles.errorText}>{error}</Text>
+            </View>
+          )}
+
+          {(cargando || cargandoProductos) && (
+            <ActivityIndicator color={UI.green} style={{ marginVertical: 24 }} />
+          )}
+
+          {!cargando && meliponarios.length === 0 && (
+            <Vacio
+              titulo="Primero registra un meliponario"
+              texto="Los productos se asocian a uno de tus meliponarios."
             />
-          </View>
-        }
-      />
-    </SafeAreaView>
+          )}
+
+          {!cargando && meliponarios.length > 0 && catalogo.length === 0 && (
+            <Vacio
+              titulo="El catálogo está vacío"
+              texto="El administrador de KaabMap todavía no da de alta productos. Cuando lo haga, aquí podrás elegir los que ofreces."
+            />
+          )}
+
+          {!cargando && !cargandoProductos && meliponarios.length > 0 &&
+            catalogo.map((p) => {
+              const estado = ofrecidos[p.id];
+              return (
+                <View key={p.id} style={styles.card}>
+                  <View style={styles.cardRow}>
+                    {p.foto ? (
+                      <Image source={{ uri: p.foto }} style={styles.photo} />
+                    ) : (
+                      <View style={styles.icon}>
+                        <BeeIcon name="frasco" size={30} color={UI.honey} />
+                      </View>
+                    )}
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.name}>{p.nombre}</Text>
+                      {!!p.descripcion && (
+                        <Text style={styles.meta} numberOfLines={2}>{p.descripcion}</Text>
+                      )}
+                      {!estado && <Text style={styles.metaMuted}>No lo ofreces todavía</Text>}
+                    </View>
+                    {guardando === p.id && <ActivityIndicator color={UI.green} />}
+                  </View>
+
+                  <View style={styles.estados}>
+                    {ESTADOS.map((e) => {
+                      const info = DISPONIBILIDAD_PRODUCTO[e];
+                      const activo = estado === e;
+                      return (
+                        <TouchableOpacity
+                          key={e}
+                          style={[styles.estado, activo && { backgroundColor: info.fondo, borderColor: info.color }]}
+                          onPress={() => cambiar(p.id, e)}
+                          disabled={guardando !== null}
+                          accessibilityRole="radio"
+                          accessibilityState={{ checked: activo }}
+                        >
+                          <Text style={[styles.estadoText, activo && { color: info.color }]}>
+                            {info.label}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                </View>
+              );
+            })}
+
+          {!cargando && catalogo.length > 0 && (
+            <Text style={styles.hint}>
+              Para dejar de ofrecer un producto márcalo como «No disponible».
+            </Text>
+          )}
+        </View>
+      </ScrollView>
+    </View>
+  );
+}
+
+function Vacio({ titulo, texto }) {
+  return (
+    <View style={styles.empty}>
+      <View style={styles.emptyIcon}>
+        <BeeIcon name="frasco" size={40} color={UI.honey} />
+      </View>
+      <Text style={styles.emptyTitle}>{titulo}</Text>
+      <Text style={styles.emptyText}>{texto}</Text>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: COLORS.cream },
-  content: { padding: 18, paddingBottom: 30, maxWidth: 650, width: "100%", alignSelf: "center" },
-  header: { flexDirection: "row", alignItems: "center", marginBottom: 8, gap: 8 },
-  title: { color: COLORS.primaryDark, fontSize: 24, fontWeight: "900", flex: 1 },
-  subtitle: { color: COLORS.gray, lineHeight: 21, marginBottom: 16 },
-  card: { flexDirection: "row", alignItems: "center", backgroundColor: COLORS.white,
-    borderWidth: 1, borderColor: COLORS.border, borderRadius: 17, padding: 12, marginBottom: 10 },
-  photo: { width: 54, height: 58, borderRadius: 12, marginRight: 11 },
-  icon: { width: 54, height: 58, borderRadius: 12, backgroundColor: COLORS.honeySoft,
-    alignItems: "center", justifyContent: "center", marginRight: 11 },
-  info: { flex: 1, minWidth: 0 },
-  name: { color: COLORS.primaryDark, fontWeight: "900", fontSize: 15 },
-  meta: { color: COLORS.gray, fontSize: 12, marginTop: 3 },
-  status: { color: COLORS.successText, backgroundColor: COLORS.success, alignSelf: "flex-start",
-    paddingHorizontal: 8, paddingVertical: 4, borderRadius: 10, fontSize: 10, fontWeight: "800", marginTop: 7 },
-  statusOff: { color: COLORS.error, backgroundColor: COLORS.errorSoft },
-  actions: { marginLeft: 8, alignItems: "center" },
-  action: { minWidth: 38, minHeight: 42, alignItems: "center", justifyContent: "center" },
-  footer: { marginTop: 14, marginBottom: 10 },
-  empty: { alignItems: "center", paddingVertical: 28, gap: 8 },
-  emptyText: { color: COLORS.gray, textAlign: "center", lineHeight: 19 },
-  error: { color: COLORS.error, backgroundColor: COLORS.errorSoft, padding: 12,
-    borderRadius: 12, marginVertical: 10 },
-  loader: { marginVertical: 20 },
-  filterContainer: { marginBottom: 12 },
-  filterLabel: { fontWeight: "800", color: COLORS.primaryDark, marginBottom: 7 },
-  chips: { flexDirection: "row", flexWrap: "wrap", gap: 7 },
-  chip: { borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.white,
-    paddingVertical: 9, paddingHorizontal: 12, borderRadius: 20 },
-  chipActive: { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
-  chipText: { color: COLORS.primaryDark, fontWeight: "700" },
-  chipTextActive: { color: COLORS.white },
+  screen: { flex: 1, backgroundColor: UI.cream },
+  scroll: { paddingBottom: 40 },
+  inner: { paddingHorizontal: 20, paddingTop: 6 },
+
+  summary: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginHorizontal: 20,
+    marginTop: -30,
+    paddingVertical: 12,
+    borderRadius: 24,
+    backgroundColor: "white",
+    boxShadow: UI.shadowStrong,
+  },
+  summaryItem: { flex: 1, alignItems: "center" },
+  summaryValue: { color: UI.green, fontSize: 22, fontWeight: "900" },
+  summaryLabel: { color: UI.gray, fontSize: 11, fontWeight: "800", marginTop: 1 },
+  summaryDivider: { width: 1, height: 30, backgroundColor: UI.border },
+
+  selector: { marginTop: 14 },
+  selectorLabel: { color: UI.green, fontSize: 14, fontWeight: "900", marginBottom: 8 },
+  chipsScroll: { flexGrow: 0, marginHorizontal: -20, marginTop: 12 },
+  chips: { gap: 8, paddingHorizontal: 20, paddingVertical: 4 },
+  chip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    height: 38,
+    paddingHorizontal: 14,
+    borderRadius: 19,
+    backgroundColor: "white",
+    boxShadow: UI.shadow,
+    maxWidth: 220,
+  },
+  chipActive: { backgroundColor: UI.action },
+  chipText: { color: UI.green, fontWeight: "800", fontSize: 13, flexShrink: 1 },
+  chipTextActive: { color: "white" },
+
+  card: {
+    marginTop: 12,
+    padding: 12,
+    borderRadius: 22,
+    backgroundColor: "white",
+    boxShadow: UI.shadow,
+  },
+  cardRow: { flexDirection: "row", alignItems: "center", gap: 12 },
+  photo: { width: 64, height: 64, borderRadius: 16 },
+  icon: {
+    width: 64,
+    height: 64,
+    borderRadius: 16,
+    backgroundColor: "#FFF6DF",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  name: { color: UI.text, fontWeight: "900", fontSize: 16 },
+  meta: { color: UI.gray, fontSize: 12, marginTop: 2 },
+  metaMuted: { color: "#A0A39E", fontSize: 12, fontStyle: "italic", marginTop: 4 },
+  estados: { flexDirection: "row", gap: 6, marginTop: 12 },
+  estado: {
+    flex: 1,
+    minHeight: 38,
+    borderRadius: 19,
+    borderWidth: 1.5,
+    borderColor: "transparent",
+    backgroundColor: "#F4F2EA",
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 4,
+  },
+  estadoText: { fontSize: 12, fontWeight: "800", color: UI.gray, textAlign: "center" },
+  hint: { color: UI.gray, fontSize: 12, textAlign: "center", marginTop: 16 },
+
+  empty: { alignItems: "center", paddingVertical: 30, paddingHorizontal: 20, gap: 6 },
+  emptyIcon: {
+    width: 76,
+    height: 76,
+    borderRadius: 26,
+    backgroundColor: "#FFF6DF",
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 6,
+  },
+  emptyTitle: { color: UI.green, fontSize: 17, fontWeight: "900", textAlign: "center" },
+  emptyText: { color: UI.gray, textAlign: "center", lineHeight: 19 },
+  error: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    padding: 12,
+    borderRadius: 14,
+    backgroundColor: "#FDECEC",
+    marginTop: 12,
+  },
+  errorText: { flex: 1, color: "#B42318", lineHeight: 19 },
 });

@@ -82,6 +82,7 @@ export default function KaabMapMap({
   onSelect,
   onMarkerPress,
   onSelectMeliponario,
+  onMapPress,
 }) {
   const mapRef = useRef(null);
 
@@ -114,7 +115,8 @@ export default function KaabMapMap({
       ),
       600
     );
-  }, [foco?.latitude, foco?.longitude, centerOn?.zoom]);
+    // centerOn.t permite volver a centrar en el mismo punto.
+  }, [foco?.latitude, foco?.longitude, centerOn?.zoom, centerOn?.t]);
 
   const initialRegion = foco
     ? regionParaPunto(foco, centerOn?.zoom ?? 13)
@@ -127,7 +129,13 @@ export default function KaabMapMap({
         style={styles.map}
         initialRegion={initialRegion}
         onPress={(event) => {
-          if (mode !== "registro") return;
+          if (mode !== "registro") {
+            // En iOS el toque a un pin también llega aquí.
+            if (event?.nativeEvent?.action !== "marker-press") {
+              onMapPress?.();
+            }
+            return;
+          }
 
           const coordinate =
             event?.nativeEvent?.coordinate;

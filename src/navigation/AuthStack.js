@@ -16,6 +16,9 @@ import ForgotPasswordScreen
 import TermsScreen
   from "../screens/auth/TermsScreen";
 
+import ResetPasswordScreen
+  from "../screens/auth/ResetPasswordScreen";
+
 import EmailVerificationPendingScreen
   from "../screens/auth/EmailVerificationPendingScreen";
 
@@ -52,6 +55,11 @@ export default function AuthStack() {
       <Stack.Screen
         name="ForgotPassword"
         component={ForgotPasswordScreen}
+      />
+
+      <Stack.Screen
+        name="ResetPassword"
+        component={ResetPasswordScreen}
       />
 
       <Stack.Screen

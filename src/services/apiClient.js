@@ -2,7 +2,7 @@ import { API_CONFIG, buildApiUrl } from "../config/apiConfig";
 import { getStoredTokens } from "./tokenStorage";
 
 function createApiError(message, status, data) {
-  const error = new Error(message || "Ocurrió un error al comunicarse con el servidor.");
+  const error = new Error(message || "Ocurrió un error de conexión. Inténtalo de nuevo.");
   error.status = status;
   error.data = data;
   return error;
@@ -61,7 +61,7 @@ export async function apiRequest(
   } catch (error) {
     if (error?.name === "AbortError") {
       throw createApiError(
-        "La API tardó demasiado en responder. Inténtalo de nuevo.",
+        "La conexión tardó demasiado. Inténtalo de nuevo.",
         408,
         null
       );
@@ -71,7 +71,7 @@ export async function apiRequest(
     if (error?.status) throw error;
 
     throw createApiError(
-      "No fue posible conectarse con la API. Revisa la URL, tu red y que el servidor esté encendido.",
+      "No fue posible conectarse. Revisa tu conexión a internet e inténtalo de nuevo.",
       0,
       error
     );

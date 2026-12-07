@@ -11,6 +11,12 @@ const EMAIL_CONFIRM_REDIRECT =
     "email-confirmed"
   );
 
+// Enlace del correo de recuperación → pantalla «Nueva contraseña».
+export const PASSWORD_RESET_REDIRECT =
+  Linking.createURL(
+    "reset-password"
+  );
+
 
 console.log(
   "REDIRECT CONFIRMACION:",
@@ -32,6 +38,8 @@ export async function registerRequest({
   institucion,
   password,
   terminosVersion,
+  avisoPrivacidadVersion,
+  fotoRegistroToken,
 }) {
   const finalNombre =
     String(
@@ -97,15 +105,31 @@ export async function registerRequest({
             finalInstitucion ||
             null,
 
-          // Constancia de la aceptación de términos y aviso de privacidad.
-          terminos_version:
+          /*
+           * Constancia de aceptación. El disparador handle_new_user del
+           * backend exige estos cuatro campos con estos nombres; sin
+           * ellos rechaza el registro ("Database error saving new user").
+           */
+          acepto_terminos:
+            Boolean(terminosVersion),
+
+          acepto_aviso_privacidad:
+            Boolean(avisoPrivacidadVersion ?? terminosVersion),
+
+          version_terminos:
             terminosVersion ??
             null,
 
-          terminos_aceptados_en:
-            terminosVersion
-              ? new Date().toISOString()
-              : null,
+          version_aviso_privacidad:
+            avisoPrivacidadVersion ??
+            terminosVersion ??
+            null,
+
+          // Permiso temporal para subir la foto de perfil elegida en el
+          // registro (Edge Function registro-foto-perfil). Solo si hay foto.
+          ...(fotoRegistroToken
+            ? { kaabmap_registro_foto_token: fotoRegistroToken }
+            : {}),
         },
       },
     });
@@ -200,7 +224,7 @@ export async function loginRequest({
 
   if (!data?.user) {
     throw new Error(
-      "Supabase no devolvió un usuario."
+      "No se pudo iniciar sesión. Inténtalo de nuevo."
     );
   }
 
@@ -357,3 +381,118 @@ export async function logoutRequest() {
     throw error;
   }
 }
+
+/**
+ * Envía el correo para restablecer la contraseña.
+ * Por seguridad, Supabase responde igual exista o no la cuenta.
+ */
+export async function resetPasswordRequest(email) {
+  const correo = String(email ?? "").trim().toLowerCase();
+
+  // El enlace del correo regresa a la app (pantalla «Nueva contraseña»).
+  const { error } = await supabase.auth.resetPasswordForEmail(correo, {
+    redirectTo: PASSWORD_RESET_REDIRECT,
+  });
+
+  if (error) {
+    throw new Error(
+      error.message?.toLowerCase().includes("rate limit")
+        ? "Ya pediste un correo hace poco. Espera unos minutos e inténtalo de nuevo."
+        : error.message || "No se pudo solicitar la recuperación."
+    );
+  }
+}
+
+
+/*
+ * =====================================================
+ * NUEVA CONTRASEÑA DESDE EL ENLACE DEL CORREO
+ * =====================================================
+ *
+ * El enlace puede llegar de dos formas:
+ *  - Supabase ya validó el enlace y regresa los datos de la sesión en
+ *    el fragmento: #access_token=…&refresh_token=…&type=recovery
+ *  - El enlace trae el código del correo: ?token_hash=…&type=recovery
+ * En ambos casos se abre una sesión temporal solo para cambiar la
+ * contraseña.
+ */
+function leerParametros(url) {
+  const texto = String(url ?? "");
+  const params = {};
+  const agregar = (parte) => {
+    for (const [k, v] of new URLSearchParams(parte)) params[k] = v;
+  };
+  const iHash = texto.indexOf("#");
+  const iQuery = texto.indexOf("?");
+  if (iQuery >= 0) agregar(texto.slice(iQuery + 1, iHash > iQuery ? iHash : undefined));
+  if (iHash >= 0) agregar(texto.slice(iHash + 1));
+  return params;
+}
+
+export function esEnlaceRecuperacion(url) {
+  const p = leerParametros(url);
+  return Boolean(
+    p.access_token || p.token_hash || p.error || p.error_description
+  );
+}
+
+export async function abrirEnlaceRecuperacion(url) {
+  const p = leerParametros(url);
+
+  if (p.error || p.error_code || p.error_description) {
+    throw new Error(
+      p.error_code === "otp_expired"
+        ? "El enlace ya venció o ya fue utilizado. Solicita uno nuevo."
+        : "No se pudo validar el enlace. Solicita uno nuevo."
+    );
+  }
+
+  if (p.access_token && p.refresh_token) {
+    const { error } = await supabase.auth.setSession({
+      access_token: p.access_token,
+      refresh_token: p.refresh_token,
+    });
+    if (error) {
+      throw new Error("El enlace ya venció o ya fue utilizado. Solicita uno nuevo.");
+    }
+    return;
+  }
+
+  if (p.token_hash) {
+    const { error } = await supabase.auth.verifyOtp({
+      token_hash: p.token_hash,
+      type: "recovery",
+    });
+    if (error) {
+      throw new Error("El enlace ya venció o ya fue utilizado. Solicita uno nuevo.");
+    }
+    return;
+  }
+
+  throw new Error("El enlace no es válido. Solicita uno nuevo.");
+}
+
+export async function cambiarContrasenaRecuperadaRequest(password) {
+  const { data, error } = await supabase.auth.updateUser({ password });
+
+  if (error) {
+    const m = String(error.message ?? "").toLowerCase();
+    throw new Error(
+      m.includes("different from the old")
+        ? "La nueva contraseña debe ser distinta a la anterior."
+        : m.includes("session") || m.includes("jwt")
+          ? "El enlace ya venció. Solicita uno nuevo."
+          : m.includes("weak") || m.includes("at least")
+            ? "La contraseña es muy débil. Usa al menos 6 caracteres."
+            : "No se pudo guardar la contraseña. Inténtalo de nuevo."
+    );
+  }
+
+  const email = data?.user?.email ?? "";
+
+  // Se cierra la sesión temporal: la persona entra con su nueva contraseña.
+  await supabase.auth.signOut().catch(() => {});
+
+  return { email };
+}
+

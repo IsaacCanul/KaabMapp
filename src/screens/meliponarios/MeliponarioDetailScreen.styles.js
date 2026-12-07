@@ -50,7 +50,7 @@ export const styles = StyleSheet.create({
   },
 
   scrollContent: {
-    paddingBottom: 20,
+    paddingBottom: 110,
   },
 
   /* ===============================================
@@ -58,7 +58,7 @@ export const styles = StyleSheet.create({
   =============================================== */
 
   gallery: {
-    height: 290,
+    height: 330,
     backgroundColor: "#E5F0E1",
     position: "relative",
     overflow: "hidden",
@@ -69,7 +69,7 @@ export const styles = StyleSheet.create({
   },
 
   galleryImage: {
-    height: 290,
+    height: 330,
   },
 
   noPhoto: {
@@ -122,6 +122,29 @@ export const styles = StyleSheet.create({
   },
 
   /* ===============================================
+     DESCRIPCIÓN DE LA FOTO
+  =============================================== */
+
+  photoCaption: {
+    position: "absolute",
+    left: 14,
+    right: 14,
+    // Por encima de los puntos del carrusel.
+    bottom: 80,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 12,
+    backgroundColor: "rgba(0,0,0,0.58)",
+    zIndex: 4,
+  },
+
+  photoCaptionText: {
+    color: WHITE,
+    fontSize: 13,
+    fontWeight: "600",
+  },
+
+  /* ===============================================
      CONTADOR
   =============================================== */
 
@@ -146,16 +169,26 @@ export const styles = StyleSheet.create({
      PUNTOS DE GALERÍA
   =============================================== */
 
+  // La hoja de información sube 26 px sobre la foto (body.marginTop):
+  // los puntos van por encima de ella para que siempre se vean.
   dots: {
     position: "absolute",
     left: 0,
     right: 0,
-    bottom: 10,
+    bottom: 38,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 2,
     zIndex: 6,
+  },
+
+  dotsPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 2,
+    paddingHorizontal: 6,
+    borderRadius: 999,
+    backgroundColor: "rgba(0,0,0,0.35)",
   },
 
   dotTouch: {
@@ -187,11 +220,11 @@ export const styles = StyleSheet.create({
 
   body: {
     backgroundColor: CREAM,
-    marginTop: -17,
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
+    marginTop: -26,
+    borderTopLeftRadius: 30,
+    borderTopRightRadius: 30,
     paddingTop: 24,
-    paddingHorizontal: 18,
+    paddingHorizontal: 20,
     paddingBottom: 25,
   },
 
@@ -259,9 +292,9 @@ export const styles = StyleSheet.create({
     maxWidth: "76%",
     borderRadius: 17,
     paddingHorizontal: 10,
-    borderWidth: 1,
+    borderWidth: 0,
     borderColor: BORDER,
-    backgroundColor: WHITE,
+    backgroundColor: "#EAF4EA",
     flexDirection: "row",
     alignItems: "center",
     gap: 5,
@@ -281,13 +314,14 @@ export const styles = StyleSheet.create({
   ownerCard: {
     marginTop: 17,
     padding: 12,
-    borderRadius: 17,
-    borderWidth: 1,
+    borderRadius: 20,
+    borderWidth: 0,
     borderColor: BORDER,
     backgroundColor: WHITE,
     flexDirection: "row",
     alignItems: "center",
     gap: 11,
+    boxShadow: "0px 4px 14px rgba(6, 73, 46, 0.10)",
   },
 
   ownerAvatar: {
@@ -363,20 +397,21 @@ export const styles = StyleSheet.create({
 
   speciesCard: {
     backgroundColor: WHITE,
-    borderRadius: 16,
-    borderWidth: 1,
+    borderRadius: 20,
+    borderWidth: 0,
     borderColor: BORDER,
     padding: 11,
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
     marginBottom: 9,
+    boxShadow: "0px 4px 14px rgba(6, 73, 46, 0.10)",
   },
 
   speciesIcon: {
     width: 52,
     height: 65,
-    borderRadius: 12,
+    borderRadius: 16,
     backgroundColor: "#EAF4EA",
     alignItems: "center",
     justifyContent: "center",
@@ -411,7 +446,7 @@ export const styles = StyleSheet.create({
     minWidth: 0,
     paddingHorizontal: 7,
     paddingVertical: 8,
-    borderRadius: 11,
+    borderRadius: 14,
     backgroundColor: "#F5F7F3",
     flexDirection: "row",
     alignItems: "center",
@@ -447,9 +482,9 @@ export const styles = StyleSheet.create({
 
   service: {
     flex: 1,
-    minHeight: 43,
-    borderRadius: 13,
-    borderWidth: 1,
+    minHeight: 48,
+    borderRadius: 18,
+    borderWidth: 0,
     borderColor: BORDER,
     backgroundColor: "#F3F1E8",
     flexDirection: "row",
@@ -460,7 +495,7 @@ export const styles = StyleSheet.create({
 
   serviceActive: {
     backgroundColor: "#EAF4EA",
-    borderColor: "#B8D7C4",
+    borderColor: "transparent",
   },
 
   serviceText: {
@@ -474,14 +509,15 @@ export const styles = StyleSheet.create({
   =============================================== */
 
   emptyBlock: {
-    borderRadius: 15,
-    borderWidth: 1,
+    borderRadius: 20,
+    borderWidth: 0,
     borderColor: BORDER,
     backgroundColor: WHITE,
     padding: 14,
     flexDirection: "row",
     alignItems: "center",
     gap: 11,
+    boxShadow: "0px 4px 14px rgba(6, 73, 46, 0.10)",
   },
 
   emptyBlockText: {
@@ -518,28 +554,35 @@ export const styles = StyleSheet.create({
 
   actions: {
     backgroundColor: WHITE,
-    borderTopWidth: 1,
+    borderTopWidth: 0,
     borderTopColor: BORDER,
-    minHeight: 75,
-    padding: 10,
+    minHeight: 68,
+    padding: 8,
     flexDirection: "row",
     gap: 8,
+    position: "absolute",
+    left: 12,
+    right: 12,
+    bottom: 12,
+    borderRadius: 34,
+    boxShadow: "0px 8px 24px rgba(6, 73, 46, 0.22)",
   },
 
   actionOutline: {
     flex: 1,
-    borderRadius: 14,
-    borderWidth: 1.5,
+    borderRadius: 26,
+    borderWidth: 0,
     borderColor: GREEN,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 7,
+    backgroundColor: "#EAF4EA",
   },
 
   actionSolid: {
     flex: 1.15,
-    borderRadius: 14,
+    borderRadius: 26,
     backgroundColor: GREEN,
     flexDirection: "row",
     alignItems: "center",
@@ -549,13 +592,13 @@ export const styles = StyleSheet.create({
 
   outlineText: {
     color: GREEN,
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: "900",
   },
 
   solidText: {
     color: WHITE,
-    fontSize: 11,
+    fontSize: 13,
     fontWeight: "900",
     textAlign: "center",
   },

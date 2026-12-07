@@ -19,6 +19,9 @@ import {
 import PrimaryButton
   from "../../components/PrimaryButton";
 
+import AuthLayout
+  from "../../components/AuthLayout";
+
 import {
   resendVerificationRequest,
 } from "../../services/authApi";
@@ -90,199 +93,132 @@ export default function EmailVerificationPendingScreen({
 
 
   return (
-    <SafeAreaView
-      style={
-        styles.screen
-      }
+    <AuthLayout
+      title="Revisa tu correo"
+      subtitle="Te enviamos un enlace para confirmar tu cuenta."
+      onBack={navigation.canGoBack?.() ? () => navigation.goBack() : undefined}
     >
-      <View
-        style={
-          styles.content
-        }
-      >
-        <View
-          style={
-            styles.iconContainer
-          }
-        >
-          <Ionicons
-            name="mail-outline"
-            size={48}
-            color={
-              COLORS.primary
-            }
-          />
+      <View style={styles.card}>
+        <View style={styles.icon}>
+          <Ionicons name="mail-unread-outline" size={34} color={COLORS.primary} />
         </View>
-
-        <Text
-          style={
-            styles.title
-          }
-        >
-          Revisa tu correo
-        </Text>
-
-        <Text
-          style={
-            styles.text
-          }
-        >
-          Te enviamos un enlace
-          para confirmar tu cuenta
-          a:
-        </Text>
-
-        <Text
-          style={
-            styles.email
-          }
-        >
-          {email}
-        </Text>
-
-        <Text
-          style={
-            styles.help
-          }
-        >
-          Abre el mensaje y pulsa
-          el enlace de confirmación.
-        </Text>
-
-        {message ? (
-          <Text
-            style={
-              styles.success
-            }
-          >
-            {message}
-          </Text>
-        ) : null}
-
-        {error ? (
-          <Text
-            style={
-              styles.error
-            }
-          >
-            {error}
-          </Text>
-        ) : null}
-
-        <PrimaryButton
-          title={
-            loading
-              ? "Reenviando..."
-              : "Reenviar correo"
-          }
-          outline
-          disabled={
-            loading
-          }
-          onPress={
-            handleResend
-          }
-        />
-
-        <PrimaryButton
-          title="Ir a iniciar sesión"
-          onPress={() =>
-            navigation.navigate(
-              "Login",
-              {
-                email,
-              }
-            )
-          }
-          style={{
-            marginTop: 10,
-          }}
-        />
+        <Text style={styles.label}>Lo enviamos a</Text>
+        <Text style={styles.email}>{email || "tu correo"}</Text>
       </View>
-    </SafeAreaView>
+
+      <View style={styles.steps}>
+        {[
+          ["1", "Abre el mensaje de KaabMap en tu correo."],
+          ["2", "Pulsa el enlace de confirmación."],
+          ["3", "Regresa aquí e inicia sesión."],
+        ].map(([n, t]) => (
+          <View key={n} style={styles.step}>
+            <View style={styles.stepNum}>
+              <Text style={styles.stepNumText}>{n}</Text>
+            </View>
+            <Text style={styles.stepText}>{t}</Text>
+          </View>
+        ))}
+      </View>
+
+      {message ? (
+        <View style={styles.success}>
+          <Ionicons name="checkmark-circle-outline" size={18} color={COLORS.primary} />
+          <Text style={styles.successText}>{message}</Text>
+        </View>
+      ) : null}
+
+      {error ? (
+        <View style={styles.error}>
+          <Ionicons name="alert-circle-outline" size={18} color="#B42318" />
+          <Text style={styles.errorText}>{error}</Text>
+        </View>
+      ) : null}
+
+      <PrimaryButton
+        title="Ir a iniciar sesión"
+        icon="log-in-outline"
+        onPress={() => navigation.navigate("Login", { email })}
+      />
+
+      <PrimaryButton
+        title={loading ? "Reenviando..." : "Reenviar correo"}
+        icon="refresh-outline"
+        outline
+        disabled={loading}
+        onPress={handleResend}
+        style={{ marginTop: 10 }}
+      />
+
+      <Text style={styles.help}>
+        ¿No lo ves? Revisa la carpeta de spam o correo no deseado.
+      </Text>
+    </AuthLayout>
   );
 }
 
 
-const styles =
-  StyleSheet.create({
-    screen: {
-      flex: 1,
-      backgroundColor:
-        COLORS.cream,
-    },
-
-    content: {
-      flex: 1,
-      justifyContent:
-        "center",
-      padding: 28,
-    },
-
-    iconContainer: {
-      width: 90,
-      height: 90,
-      borderRadius: 45,
-      alignSelf:
-        "center",
-      alignItems:
-        "center",
-      justifyContent:
-        "center",
-      backgroundColor:
-        "#EAF4EC",
-      marginBottom: 22,
-    },
-
-    title: {
-      textAlign:
-        "center",
-      color:
-        COLORS.primaryDark ??
-        COLORS.primary,
-      fontSize: 27,
-      fontWeight: "900",
-    },
-
-    text: {
-      textAlign:
-        "center",
-      color:
-        COLORS.gray,
-      marginTop: 12,
-    },
-
-    email: {
-      textAlign:
-        "center",
-      color:
-        COLORS.primary,
-      fontWeight: "900",
-      marginTop: 6,
-    },
-
-    help: {
-      textAlign:
-        "center",
-      color:
-        COLORS.gray,
-      marginTop: 18,
-      marginBottom: 25,
-    },
-
-    success: {
-      color:
-        COLORS.primary,
-      textAlign:
-        "center",
-      marginBottom: 12,
-    },
-
-    error: {
-      color:
-        "#B42318",
-      textAlign:
-        "center",
-      marginBottom: 12,
-    },
-  });
+const styles = StyleSheet.create({
+  card: {
+    alignItems: "center",
+    padding: 20,
+    borderRadius: 24,
+    backgroundColor: "white",
+    boxShadow: "0px 4px 14px rgba(6, 73, 46, 0.12)",
+  },
+  icon: {
+    width: 70,
+    height: 70,
+    borderRadius: 24,
+    backgroundColor: COLORS.primarySoft,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 12,
+  },
+  label: { color: COLORS.gray, fontSize: 12, fontWeight: "700" },
+  email: {
+    color: COLORS.primaryDark,
+    fontSize: 16,
+    fontWeight: "900",
+    marginTop: 2,
+    textAlign: "center",
+  },
+  steps: { gap: 10, marginVertical: 20 },
+  step: { flexDirection: "row", alignItems: "center", gap: 12 },
+  stepNum: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: COLORS.honeySoft,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  stepNumText: { color: "#926000", fontWeight: "900" },
+  stepText: { flex: 1, color: COLORS.text, fontSize: 14, lineHeight: 20 },
+  success: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    padding: 12,
+    borderRadius: 14,
+    backgroundColor: COLORS.primarySoft,
+    marginBottom: 12,
+  },
+  successText: { flex: 1, color: COLORS.primaryDark, fontSize: 13 },
+  error: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    padding: 12,
+    borderRadius: 14,
+    backgroundColor: "#FDECEC",
+    marginBottom: 12,
+  },
+  errorText: { flex: 1, color: "#B42318", fontSize: 13 },
+  help: {
+    color: COLORS.gray,
+    fontSize: 12,
+    textAlign: "center",
+    marginTop: 16,
+  },
+});

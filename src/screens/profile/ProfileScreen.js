@@ -19,6 +19,7 @@ import {
 
 import {
   SafeAreaView,
+  useSafeAreaInsets,
 } from "react-native-safe-area-context";
 
 import {
@@ -45,8 +46,8 @@ import {
 } from "../../services/profileApi";
 
 import {
-  getStoredProfilePhoto,
-  saveProfilePhoto,
+  obtenerFotoPerfil,
+  subirFotoPerfil,
 } from "../../services/profilePhotoStorage";
 
 import {
@@ -56,6 +57,9 @@ import {
 import {
   COLORS,
 } from "../../theme/colors";
+
+import BeeIcon from "../../components/BeeIcons";
+import { UI } from "../../components/ModernHeader";
 
 
 /* =========================================
@@ -165,6 +169,8 @@ function esRolTrabajador(rolId, rolNombre) {
 export default function ProfileScreen({
   navigation,
 }) {
+  const insets = useSafeAreaInsets();
+
   const {
     user,
     perfil,
@@ -241,6 +247,9 @@ export default function ProfileScreen({
     rolNombre
   );
 
+  // Coordinador de campo (rol 3): su trabajo está en la pestaña Coordinación.
+  const isCoordinator = Number(rolId) === 3;
+
 
   /* =========================================
      CARGAR PERFIL
@@ -257,13 +266,15 @@ export default function ProfileScreen({
         setLoading(true);
         setError("");
 
-        const [
-          serverProfile,
-          storedPhoto,
-        ] = await Promise.all([
-          getMyProfileRequest(),
-          getStoredProfilePhoto(user.id),
-        ]);
+        const serverProfile =
+          await getMyProfileRequest();
+
+        // Foto guardada en el backend (o la copia del teléfono sin conexión).
+        const storedPhoto =
+          await obtenerFotoPerfil(
+            user.id,
+            serverProfile?.fotoPerfilStorage
+          );
 
         const loaded = {
           nombre:
@@ -429,7 +440,7 @@ export default function ProfileScreen({
         );
 
       const persistentPhoto =
-        await saveProfilePhoto(
+        await subirFotoPerfil(
           user.id,
           {
             uri: processed.uri,
@@ -665,37 +676,56 @@ export default function ProfileScreen({
     label,
     value,
     keyName,
+    icon,
     keyboardType = "default",
     autoCapitalize = "sentences",
     editable = true,
+    last = false,
   }) => (
-    <View style={styles.fieldBlock}>
-      <Text style={styles.fieldLabel}>
-        {label}
-      </Text>
+    <View style={[styles.fieldRow, last && styles.fieldRowLast]}>
+      <View style={styles.fieldIcon}>
+        <Ionicons name={icon} size={18} color={UI.action} />
+      </View>
 
-      {isEditing && editable ? (
-        <TextInput
-          style={styles.input}
-          value={value}
-          onChangeText={(text) =>
-            handleChange(keyName, text)
-          }
-          keyboardType={keyboardType}
-          autoCapitalize={autoCapitalize}
-          placeholder={
-            `Ingresa ${label.toLowerCase()}`
-          }
-          placeholderTextColor={
-            COLORS.gray
-          }
-        />
-      ) : (
-        <Text style={styles.fieldValue}>
-          {value || "—"}
-        </Text>
-      )}
+      <View style={styles.fieldBody}>
+        <Text style={styles.fieldLabel}>{label}</Text>
+
+        {isEditing && editable ? (
+          <TextInput
+            style={styles.input}
+            value={value}
+            onChangeText={(text) => handleChange(keyName, text)}
+            keyboardType={keyboardType}
+            autoCapitalize={autoCapitalize}
+            placeholder={`Ingresa ${label.toLowerCase()}`}
+            placeholderTextColor={COLORS.gray2}
+          />
+        ) : (
+          <Text style={[styles.fieldValue, !value && styles.fieldEmpty]}>
+            {value || "Sin agregar"}
+          </Text>
+        )}
+      </View>
     </View>
+  );
+
+  const herramienta = ({ icon, color, title, subtitle, onPress }) => (
+    <TouchableOpacity
+      key={title}
+      style={styles.tool}
+      onPress={onPress}
+      activeOpacity={0.85}
+      accessibilityRole="button"
+    >
+      <View style={[styles.toolIcon, { backgroundColor: `${color}1F` }]}>
+        <BeeIcon name={icon} size={30} color={color} />
+      </View>
+      <Text style={styles.toolTitle}>{title}</Text>
+      <Text style={styles.toolSubtitle}>{subtitle}</Text>
+      <View style={styles.toolArrow}>
+        <Ionicons name="arrow-forward" size={15} color={UI.action} />
+      </View>
+    </TouchableOpacity>
   );
 
 
@@ -705,21 +735,15 @@ export default function ProfileScreen({
 
   if (loading) {
     return (
-      <SafeAreaView
-        style={styles.loadingScreen}
-        edges={["top"]}
-      >
-        <ActivityIndicator
-          size="large"
-          color={COLORS.primaryDark}
-        />
-
-        <Text style={styles.loadingText}>
-          Cargando perfil...
-        </Text>
+      <SafeAreaView style={styles.loadingScreen} edges={["top"]}>
+        <ActivityIndicator size="large" color={UI.green} />
+        <Text style={styles.loadingText}>Cargando perfil...</Text>
       </SafeAreaView>
     );
   }
+
+  const iniciales =
+    `${profile.nombre?.[0] ?? ""}${profile.apellidos?.[0] ?? ""}`.toUpperCase();
 
 
   /* =========================================
@@ -727,143 +751,110 @@ export default function ProfileScreen({
   ========================================= */
 
   return (
-    // El área segura evita que el contenido quede debajo de la
-    // barra de estado del teléfono (hora, batería, notch).
-    <SafeAreaView
-      style={styles.screen}
-      edges={["top"]}
-    >
+    <View style={styles.screen}>
       <ScrollView
-        contentContainerStyle={
-          styles.content
-        }
-        showsVerticalScrollIndicator={
-          false
-        }
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
       >
         {/* ===================================
-            CABECERA DEL PERFIL
+            CABECERA VERDE CON FOTO
         =================================== */}
 
-        <View style={styles.headerCard}>
-          <View style={styles.headerTopRow}>
-            <TouchableOpacity
-              style={styles.avatarWrap}
-              onPress={handlePickImage}
-              disabled={uploadingPhoto}
-              activeOpacity={0.85}
-            >
-              {profile.foto ? (
-                <Image
-                  source={{
-                    uri: profile.foto,
-                  }}
-                  style={styles.avatar}
-                />
-              ) : (
-                <View
-                  style={
-                    styles.avatarPlaceholder
-                  }
-                >
-                  <Text style={styles.initials}>
-                    {(
-                      profile.nombre?.[0] ??
-                      ""
-                    ).toUpperCase()}
-
-                    {(
-                      profile.apellidos?.[0] ??
-                      ""
-                    ).toUpperCase()}
-                  </Text>
-                </View>
-              )}
-
-              <View
-                style={
-                  styles.avatarEditBadge
-                }
-              >
-                {uploadingPhoto ? (
-                  <ActivityIndicator
-                    size="small"
-                    color={COLORS.white}
-                  />
-                ) : (
-                  <Ionicons
-                    name="camera-outline"
-                    size={16}
-                    color={COLORS.white}
-                  />
-                )}
-              </View>
-            </TouchableOpacity>
-
-            <View
-              style={styles.headerTextWrap}
-            >
-              <Text style={styles.nameText}>
-                {fullName ||
-                  "Sin nombre"}
-              </Text>
-
-              <Text
-                style={styles.subtitleText}
-              >
-                {profile.ubicacion ||
-                  "Yucatán"}
-              </Text>
-
-              {/* TIPO DE CUENTA */}
-
-              {isFieldWorker && (
-                <Text
-                  style={{
-                    color: "#075A3D",
-                    fontSize: 12,
-                    fontWeight: "800",
-                    marginTop: 6,
-                  }}
-                >
-                  Trabajador de campo
-                </Text>
-              )}
-            </View>
-          </View>
+        <View style={[styles.hero, { paddingTop: insets.top + 14 }]}>
+          <Text style={styles.heroLabel}>Mi cuenta</Text>
 
           <TouchableOpacity
-            style={[
-              styles.photoButton,
-              uploadingPhoto &&
-                styles.buttonDisabled,
-            ]}
+            style={styles.avatarWrap}
             onPress={handlePickImage}
             disabled={uploadingPhoto}
             activeOpacity={0.85}
+            accessibilityRole="button"
+            accessibilityLabel="Cambiar foto de perfil"
+          >
+            {profile.foto ? (
+              <Image source={{ uri: profile.foto }} style={styles.avatar} />
+            ) : (
+              <View style={[styles.avatar, styles.avatarPlaceholder]}>
+                {iniciales ? (
+                  <Text style={styles.initials}>{iniciales}</Text>
+                ) : (
+                  <BeeIcon name="abeja" size={46} color={UI.action} />
+                )}
+              </View>
+            )}
+
+            <View style={styles.avatarEditBadge}>
+              {uploadingPhoto ? (
+                <ActivityIndicator size="small" color="white" />
+              ) : (
+                <Ionicons name="camera" size={15} color="white" />
+              )}
+            </View>
+          </TouchableOpacity>
+
+          <Text style={styles.nameText}>{fullName || "Sin nombre"}</Text>
+
+          <View style={styles.heroChips}>
+            <View style={styles.heroChip}>
+              <BeeIcon
+                name={isFieldWorker ? "lupa" : "jobon"}
+                size={15}
+                color="white"
+              />
+              <Text style={styles.heroChipText}>
+                {isCoordinator ? "Coordinador de campo" : isFieldWorker ? "Trabajador de campo" : "Productor"}
+              </Text>
+            </View>
+
+            <View style={styles.heroChip}>
+              <BeeIcon name="pin" size={15} color="white" />
+              <Text style={styles.heroChipText} numberOfLines={1}>
+                {profile.ubicacion || "Yucatán"}
+              </Text>
+            </View>
+          </View>
+        </View>
+
+        {/* ===================================
+            ACCIONES FLOTANTES
+        =================================== */}
+
+        <View style={styles.actionsCard}>
+          <TouchableOpacity
+            style={[styles.actionItem, uploadingPhoto && styles.buttonDisabled]}
+            onPress={handlePickImage}
+            disabled={uploadingPhoto}
+            accessibilityRole="button"
+          >
+            <Ionicons name="image-outline" size={20} color={UI.action} />
+            <Text style={styles.actionText}>
+              {uploadingPhoto
+                ? "Guardando..."
+                : profile.foto
+                  ? "Cambiar foto"
+                  : "Subir foto"}
+            </Text>
+          </TouchableOpacity>
+
+          <View style={styles.actionDivider} />
+
+          <TouchableOpacity
+            style={styles.actionItem}
+            onPress={isEditing ? handleCancel : handleToggleEdit}
+            disabled={saving}
+            accessibilityRole="button"
           >
             <Ionicons
-              name="image-outline"
-              size={18}
-              color={
-                COLORS.primaryDark
-              }
+              name={isEditing ? "close-outline" : "create-outline"}
+              size={20}
+              color={UI.action}
             />
-
-            <Text
-              style={
-                styles.photoButtonText
-              }
-            >
-              {uploadingPhoto
-                ? "Guardando foto..."
-                : profile.foto
-                  ? "Cambiar foto de perfil"
-                  : "Subir foto de perfil"}
+            <Text style={styles.actionText}>
+              {isEditing ? "Cancelar" : "Editar perfil"}
             </Text>
           </TouchableOpacity>
         </View>
-
 
         {/* ===================================
             ERRORES
@@ -871,44 +862,38 @@ export default function ProfileScreen({
 
         {!!error && (
           <View style={styles.errorBox}>
-            <Ionicons
-              name="alert-circle-outline"
-              size={20}
-              color="#B42318"
-            />
-
-            <Text
-              style={styles.errorText}
-            >
-              {error}
-            </Text>
+            <Ionicons name="alert-circle-outline" size={20} color="#B42318" />
+            <Text style={styles.errorText}>{error}</Text>
           </View>
         )}
-
 
         {/* ===================================
             DATOS PERSONALES
         =================================== */}
 
-        <View style={styles.infoCard}>
+        <Text style={styles.sectionTitle}>Datos personales</Text>
+
+        <View style={[styles.infoCard, isEditing && styles.infoCardEditing]}>
           {renderField({
             label: "Nombre",
             value: profile.nombre,
             keyName: "nombre",
+            icon: "person-outline",
           })}
 
           {renderField({
             label: "Apellidos",
             value: profile.apellidos,
             keyName: "apellidos",
+            icon: "people-outline",
           })}
 
           {renderField({
             label: "Correo",
             value: profile.correo,
             keyName: "correo",
-            keyboardType:
-              "email-address",
+            icon: "mail-outline",
+            keyboardType: "email-address",
             autoCapitalize: "none",
           })}
 
@@ -916,341 +901,149 @@ export default function ProfileScreen({
             label: "Teléfono",
             value: profile.telefono,
             keyName: "telefono",
-            keyboardType:
-              "phone-pad",
+            icon: "call-outline",
+            keyboardType: "phone-pad",
           })}
 
           {renderField({
             label: "Ubicación",
             value: profile.ubicacion,
             keyName: "ubicacion",
+            icon: "location-outline",
+            last: true,
           })}
         </View>
 
-
-        {/* ===================================
-            EDITAR PERFIL
-        =================================== */}
-
-        {!isEditing ? (
-          <TouchableOpacity
-            style={styles.editButton}
-            onPress={
-              handleToggleEdit
-            }
-          >
-            <Ionicons
-              name="create-outline"
-              size={20}
-              color={
-                COLORS.primaryDark
-              }
-            />
-
-            <Text
-              style={
-                styles.editButtonText
-              }
-            >
-              Editar perfil
-            </Text>
-          </TouchableOpacity>
-        ) : (
-          <View
-            style={
-              styles.editActionsRow
-            }
-          >
+        {isEditing && (
+          <View style={styles.editActionsRow}>
             <TouchableOpacity
-              style={
-                styles.cancelButton
-              }
+              style={styles.cancelButton}
               onPress={handleCancel}
               disabled={saving}
             >
-              <Text
-                style={
-                  styles.cancelButtonText
-                }
-              >
-                Cancelar
-              </Text>
+              <Text style={styles.cancelButtonText}>Cancelar</Text>
             </TouchableOpacity>
 
             <TouchableOpacity
-              style={[
-                styles.saveButton,
-                saving &&
-                  styles.buttonDisabled,
-              ]}
+              style={[styles.saveButton, saving && styles.buttonDisabled]}
               onPress={handleSave}
               disabled={saving}
             >
               {saving ? (
-                <ActivityIndicator
-                  color={
-                    COLORS.white
-                  }
-                />
+                <ActivityIndicator color="white" />
               ) : (
-                <Text
-                  style={
-                    styles.saveButtonText
-                  }
-                >
-                  Guardar cambios
-                </Text>
+                <Text style={styles.saveButtonText}>Guardar cambios</Text>
               )}
             </TouchableOpacity>
           </View>
         )}
 
-
         {/* ===================================
             HERRAMIENTAS SEGÚN EL ROL
         =================================== */}
 
-        {isFieldWorker ? (
-          <>
-            {/* SOLO TRABAJADOR DE CAMPO */}
+        <Text style={styles.sectionTitle}>
+          {isFieldWorker || isCoordinator ? "Trabajo de campo" : "Mis herramientas"}
+        </Text>
 
-            <Text
-              style={
-                styles.sectionTitle
-              }
-            >
-              Herramientas de trabajador de campo
-            </Text>
+        <View style={styles.toolsGrid}>
+          {isCoordinator
+            ? [
+                herramienta({
+                  icon: "panal",
+                  color: UI.action,
+                  title: "Coordinación",
+                  subtitle: "Visitas, revisiones técnicas y grupos",
+                  onPress: () => navigation.getParent()?.navigate("Coordinación"),
+                }),
+                herramienta({
+                  icon: "visita",
+                  color: UI.honey,
+                  title: "Reportes",
+                  subtitle: "Dashboard y PDF de coordinación",
+                  onPress: () => navigation.navigate("Dashboard", { rol: "coordinador" }),
+                }),
+              ]
+            : isFieldWorker
+            ? [
+                herramienta({
+                  icon: "lupa",
+                  color: UI.action,
+                  title: "Mis inspecciones",
+                  subtitle: "Meliponarios asignados y visitas técnicas",
+                  onPress: irAMisInspecciones,
+                }),
+                herramienta({
+                  icon: "visita",
+                  color: UI.honey,
+                  title: "Reportes",
+                  subtitle: "Dashboard y PDF de tu actividad",
+                  onPress: () => navigation.navigate("Dashboard", { rol: "trabajador" }),
+                }),
+              ]
+            : [
+                herramienta({
+                  icon: "jobon",
+                  color: UI.action,
+                  title: "Mis meliponarios",
+                  subtitle: "Ver y administrar registros",
+                  onPress: irAMisMeliponarios,
+                }),
+                herramienta({
+                  icon: "frasco",
+                  color: UI.honey,
+                  title: "Mis productos",
+                  subtitle: "Miel, propóleo y más",
+                  onPress: () => navigation.navigate("Products"),
+                }),
+                herramienta({
+                  icon: "panal",
+                  color: UI.action,
+                  title: "Reportes",
+                  subtitle: "Dashboard y PDF de tus meliponarios",
+                  onPress: () => navigation.navigate("Dashboard", { rol: "cliente" }),
+                }),
+              ]}
+        </View>
 
-            <View
-              style={styles.toolsCard}
-            >
-              <TouchableOpacity
-                style={
-                  styles.toolRow
-                }
-                onPress={
-                  irAMisInspecciones
-                }
-              >
-                <View
-                  style={
-                    styles.toolIconBox
-                  }
-                >
-                  <Ionicons
-                    name="clipboard-outline"
-                    size={22}
-                    color={
-                      COLORS.primaryDark
-                    }
-                  />
-                </View>
+        {/* ===================================
+            AYUDA Y SOPORTE
+        =================================== */}
 
-                <View
-                  style={
-                    styles.toolTextWrap
-                  }
-                >
-                  <Text
-                    style={
-                      styles.toolTitle
-                    }
-                  >
-                    Mis inspecciones
-                  </Text>
-
-                  <Text
-                    style={
-                      styles.toolSubtitle
-                    }
-                  >
-                    Consultar visitas técnicas asignadas
-                  </Text>
-                </View>
-
-                <Ionicons
-                  name="chevron-forward"
-                  size={22}
-                  color={
-                    COLORS.primaryDark
-                  }
-                />
-              </TouchableOpacity>
-            </View>
-          </>
-        ) : (
-          <>
-            {/* HERRAMIENTAS DEL PRODUCTOR */}
-
-            <Text
-              style={
-                styles.sectionTitle
-              }
-            >
-              Herramientas de productor
-            </Text>
-
-            <View
-              style={styles.toolsCard}
-            >
-              {/* MIS MELIPONARIOS */}
-
-              <TouchableOpacity
-                style={
-                  styles.toolRow
-                }
-                onPress={
-                  irAMisMeliponarios
-                }
-              >
-                <View
-                  style={
-                    styles.toolIconBox
-                  }
-                >
-                  <Ionicons
-                    name="home-outline"
-                    size={22}
-                    color={
-                      COLORS.primaryDark
-                    }
-                  />
-                </View>
-
-                <View
-                  style={
-                    styles.toolTextWrap
-                  }
-                >
-                  <Text
-                    style={
-                      styles.toolTitle
-                    }
-                  >
-                    Mis meliponarios
-                  </Text>
-
-                  <Text
-                    style={
-                      styles.toolSubtitle
-                    }
-                  >
-                    Ver y administrar registros
-                  </Text>
-                </View>
-
-                <Ionicons
-                  name="chevron-forward"
-                  size={22}
-                  color={
-                    COLORS.primaryDark
-                  }
-                />
-              </TouchableOpacity>
-
-
-              {/* ADMINISTRAR PRODUCTOS */}
-
-              <TouchableOpacity
-                style={
-                  styles.toolRow
-                }
-                onPress={() =>
-                  navigation.navigate(
-                    "Products"
-                  )
-                }
-              >
-                <View
-                  style={
-                    styles.toolIconBox
-                  }
-                >
-                  <Ionicons
-                    name="cube-outline"
-                    size={22}
-                    color={
-                      COLORS.primaryDark
-                    }
-                  />
-                </View>
-
-                <View
-                  style={
-                    styles.toolTextWrap
-                  }
-                >
-                  <Text
-                    style={
-                      styles.toolTitle
-                    }
-                  >
-                    Administrar productos
-                  </Text>
-
-                  <Text
-                    style={
-                      styles.toolSubtitle
-                    }
-                  >
-                    Gestiona tus productos
-                  </Text>
-                </View>
-
-                <Ionicons
-                  name="chevron-forward"
-                  size={22}
-                  color={
-                    COLORS.primaryDark
-                  }
-                />
-              </TouchableOpacity>
-            </View>
-          </>
-        )}
-
+        <TouchableOpacity
+          style={styles.helpButton}
+          onPress={() => navigation.navigate("Help")}
+          accessibilityRole="button"
+        >
+          <View style={styles.helpIcon}>
+            <Ionicons name="help-buoy-outline" size={22} color={UI.action} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.helpTitle}>Ayuda y soporte</Text>
+            <Text style={styles.helpText}>Cómo funciona la app y cómo contactarnos</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={20} color={UI.gray} />
+        </TouchableOpacity>
 
         {/* ===================================
             CERRAR SESIÓN
         =================================== */}
 
         <TouchableOpacity
-          style={[
-            styles.logoutButton,
-            loggingOut &&
-              styles.buttonDisabled,
-          ]}
-          onPress={
-            handleLogout
-          }
-          disabled={
-            loggingOut
-          }
+          style={[styles.logoutButton, loggingOut && styles.buttonDisabled]}
+          onPress={handleLogout}
+          disabled={loggingOut}
         >
           {loggingOut ? (
-            <ActivityIndicator
-              color="#C83A2A"
-            />
+            <ActivityIndicator color="#C83A2A" />
           ) : (
             <>
-              <Ionicons
-                name="log-out-outline"
-                size={20}
-                color="#C83A2A"
-              />
-
-              <Text
-                style={
-                  styles.logoutText
-                }
-              >
-                Cerrar sesión
-              </Text>
+              <Ionicons name="log-out-outline" size={20} color="#C83A2A" />
+              <Text style={styles.logoutText}>Cerrar sesión</Text>
             </>
           )}
         </TouchableOpacity>
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 }
