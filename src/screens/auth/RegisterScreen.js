@@ -536,17 +536,17 @@ export default function RegisterScreen({
             key={i}
             style={[
               styles.strengthBar,
-              form.password.length >= 2 + i * 2 && {
+              form.password.length >= Math.ceil(((i + 1) * 6) / 4) && {
                 backgroundColor:
-                  form.password.length >= 8 ? COLORS.primary : COLORS.honey,
+                  form.password.length >= 6 ? COLORS.primary : COLORS.honey,
               },
             ]}
           />
         ))}
         <Text style={styles.strengthText}>
-          {form.password.length >= 8
+          {form.password.length >= 6
             ? "Longitud correcta"
-            : `${Math.max(0, 8 - form.password.length)} caracteres más`}
+            : `${Math.max(0, 6 - form.password.length)} caracteres más`}
         </Text>
       </View>
 
