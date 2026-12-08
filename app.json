@@ -72,6 +72,12 @@
       "expo-asset",
       "./plugins/withAtrasAndroid16"
     ],
-    "scheme": "kaabmap"
+    "scheme": "kaabmap",
+    "extra": {
+      "eas": {
+        "projectId": "b4a072f0-827d-4bba-9dc0-25f3dfe39edd"
+      }
+    },
+    "owner": "isaac_canul"
   }
 }
