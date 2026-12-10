@@ -422,6 +422,17 @@ export const styles = StyleSheet.create({
     minWidth: 0,
   },
 
+  speciesHeader: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 8,
+  },
+
+  speciesTitle: {
+    flex: 1,
+    minWidth: 0,
+  },
+
   speciesName: {
     color: GREEN,
     fontSize: 14,

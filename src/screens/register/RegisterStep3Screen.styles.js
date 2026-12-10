@@ -147,6 +147,12 @@ export const styles =
     },
 
 
+    // Audio descriptivo al costado del recuadro de la especie.
+    audioLateral: {
+      marginRight: 8,
+    },
+
+
     speakerButton: {
       width: 30,
 

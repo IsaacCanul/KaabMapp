@@ -131,6 +131,8 @@ function SpeciesCard({ item }) {
       </View>
 
       <View style={styles.speciesMain}>
+       <View style={styles.speciesHeader}>
+        <View style={styles.speciesTitle}>
         <Text
           style={styles.speciesName}
           numberOfLines={2}
@@ -149,13 +151,14 @@ function SpeciesCard({ item }) {
               item.nombre_cientifico}
           </Text>
         )}
+        </View>
 
-        {/* Zumbido de la especie, si el administrador lo subió. */}
+        {/* Audio descriptivo de la especie, si el administrador lo subió. */}
         <AudioEspecie
           uri={item.audio}
           nombre={item.nombre ?? item.nombre_comun}
-          style={{ marginTop: 6, marginBottom: 4 }}
         />
+       </View>
 
         <View style={styles.countsRow}>
           <View style={styles.countBox}>
