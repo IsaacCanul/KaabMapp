@@ -19,11 +19,17 @@ const WHATSAPP = "#1FA855";
 
 /*
  * Número para WhatsApp en formato internacional (sin «+»).
- * Los números de México de 10 dígitos llevan la clave 52.
+ * En WhatsApp los celulares de México siguen registrados como 52 + 1 +
+ * 10 dígitos; con solo «52» algunos números aparecen como «Invitar a
+ * WhatsApp» aunque sí tengan cuenta.
  */
 export function numeroWhatsApp(telefono) {
   const digitos = String(telefono ?? "").replace(/\D/g, "");
-  if (digitos.length === 10) return `52${digitos}`;
+  if (digitos.length === 10) return `521${digitos}`;
+  // Ya trae la clave 52 sin el 1.
+  if (digitos.length === 12 && digitos.startsWith("52")) {
+    return `521${digitos.slice(2)}`;
+  }
   return digitos;
 }
 

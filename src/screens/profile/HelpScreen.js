@@ -13,6 +13,7 @@ import ModernHeader, { UI } from "../../components/ModernHeader";
 import { useAuth } from "../../context/AuthContext";
 import { navigationRef } from "../../navigation/navigationRef";
 import { SOPORTE } from "../../config/soporte";
+import { numeroWhatsApp } from "../../components/ContactarSheet";
 import appConfig from "../../../app.json";
 
 const FIELD_WORKER_ROLE_ID = 4;
@@ -229,7 +230,7 @@ export default function HelpScreen({ navigation }) {
       icono: "logo-whatsapp",
       titulo: "WhatsApp",
       detalle: SOPORTE.whatsapp,
-      url: `https://wa.me/52${SOPORTE.whatsapp}?text=${encodeURIComponent("Hola, necesito ayuda con KaabMap.")}`,
+      url: `https://wa.me/${numeroWhatsApp(SOPORTE.whatsapp)}?text=${encodeURIComponent("Hola, necesito ayuda con KaabMap.")}`,
     },
     SOPORTE.correo && {
       icono: "mail-outline",
