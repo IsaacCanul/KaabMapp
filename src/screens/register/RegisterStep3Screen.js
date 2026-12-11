@@ -934,11 +934,6 @@ export default function RegisterStep3Screen({
                               />
                             </TouchableOpacity>
 
-                            <AudioEspecie
-                              compacto
-                              uri={species.audio}
-                              nombre={species.nombre}
-                            />
                           </View>
 
 
@@ -969,6 +964,12 @@ export default function RegisterStep3Screen({
                           ) : null}
                         </View>
 
+
+                        <AudioEspecie
+                          uri={species.audio}
+                          nombre={species.nombre}
+                          style={styles.audioLateral}
+                        />
 
                         <TouchableOpacity
                           style={
@@ -1217,11 +1218,6 @@ export default function RegisterStep3Screen({
                         />
                       </TouchableOpacity>
 
-                            <AudioEspecie
-                              compacto
-                              uri={species.audio}
-                              nombre={species.nombre}
-                            />
                     </View>
 
 
@@ -1252,6 +1248,12 @@ export default function RegisterStep3Screen({
                     ) : null}
                   </View>
 
+
+                  <AudioEspecie
+                    uri={species.audio}
+                    nombre={species.nombre}
+                    style={styles.audioLateral}
+                  />
 
                   <TouchableOpacity
                     style={

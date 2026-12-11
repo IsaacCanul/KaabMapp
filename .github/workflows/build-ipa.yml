@@ -64,8 +64,15 @@ jobs:
       - name: Generar el proyecto nativo de iOS (prebuild)
         run: npx expo prebuild --platform ios --no-install
 
+      # Los módulos de Expo precompilados (XCFrameworks dentro de node_modules)
+      # no siempre coinciden entre sí: ExpoFileSystem pedía una función de
+      # ExpoModulesCore que no existía y la app se cerraba al abrir (dyld:
+      # Symbol not found). Con esta variable se compilan todos desde el código
+      # fuente, juntos, y quedan compatibles. No afecta a Android.
       - name: Instalar CocoaPods
         working-directory: ios
+        env:
+          EXPO_USE_PRECOMPILED_MODULES: "0"
         run: pod install
 
       - name: Compilar sin firma (Release, iphoneos)
@@ -94,6 +101,8 @@ jobs:
           cp -R "$APP" Payload/
           zip -qry KaabMap.ipa Payload
           ls -lh KaabMap.ipa
+          echo "Frameworks incluidos:"
+          ls "$APP/Frameworks" || true
 
       - name: Subir la IPA como artefacto
         uses: actions/upload-artifact@v4

@@ -1,121 +1,89 @@
-import React, { useCallback, useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { StyleSheet } from "react-native";
-import { Marker } from "react-native-maps";
+import { Asset } from "expo-asset";
 
-// Mapa con cartografía de OpenStreetMap (ver OsmMapView.native.js).
-import MapView from "./OsmMapView";
+import LeafletWebMap from "./LeafletWebMap";
 
-const INITIAL_REGION = {
-  latitude: 20.7099,
-  longitude: -89.0943,
-  latitudeDelta: 1.5,
-  longitudeDelta: 1.5,
-};
+/*
+ * Mapa del paso 2 del registro (y de puntos de venta) en Android e iOS.
+ * Usa el mapa de Yucatán incluido en la app (assets/mapa/yucatan.pmtiles,
+ * datos de OpenStreetMap), así funciona sin conexión desde el primer día.
+ * Los demás mapas de la app siguen con MapTiler.
+ * Tocar el mapa marca el punto exacto; el marcador se puede arrastrar.
+ */
 
-function regionDesdeEnfoque(focus) {
-  if (
-    !Number.isFinite(focus?.latitude) ||
-    !Number.isFinite(focus?.longitude)
-  ) {
-    return null;
-  }
+const MAPA_YUCATAN = require("../../assets/mapa/yucatan.pmtiles");
 
-  const zoom = focus.zoom ?? 15;
-  const delta =
-    zoom >= 17 ? 0.003 :
-    zoom >= 16 ? 0.006 :
-    zoom >= 15 ? 0.015 :
-    zoom >= 12 ? 0.12 : 0.8;
-
-  return {
-    latitude: focus.latitude,
-    longitude: focus.longitude,
-    latitudeDelta: delta,
-    longitudeDelta: delta,
-  };
+// Ruta local del archivo (se copia una vez del paquete de la app).
+let rutaMapa = null;
+async function obtenerRutaMapa() {
+  if (rutaMapa) return rutaMapa;
+  const asset = Asset.fromModule(MAPA_YUCATAN);
+  await asset.downloadAsync();
+  rutaMapa = asset.localUri ?? asset.uri ?? null;
+  return rutaMapa;
 }
+export default function RegisterLocationMap({ value, preview = false, focus, onChange }) {
+  const [fondoUri, setFondoUri] = useState(rutaMapa);
+  // Si no se puede preparar el archivo, el mapa usa MapTiler como antes.
+  const [sinFondoLocal, setSinFondoLocal] = useState(false);
 
-export default function RegisterLocationMap({
-  value,
-  preview = false,
-  focus,
-  onChange,
-}) {
-  const mapRef = useRef(null);
-  const readyRef = useRef(false);
-
-  const centrarMapa = useCallback((siguienteEnfoque) => {
-    const region = regionDesdeEnfoque(siguienteEnfoque);
-    if (readyRef.current && region) {
-      mapRef.current?.animateToRegion(region, 700);
-    }
+  useEffect(() => {
+    let activo = true;
+    obtenerRutaMapa()
+      .then((uri) => {
+        if (!activo) return;
+        if (uri) setFondoUri(uri);
+        else setSinFondoLocal(true);
+      })
+      .catch((e) => {
+        console.warn("MAPA LOCAL:", e?.message);
+        if (activo) setSinFondoLocal(true);
+      });
+    return () => {
+      activo = false;
+    };
   }, []);
 
-  // Se ejecuta cuando el formulario solicita centrar el mapa.
-  useEffect(() => {
-    centrarMapa(focus);
-  }, [focus, centrarMapa]);
+  // Vista inicial: el punto guardado o la región de Yucatán.
+  const inicial = useRef(
+    value
+      ? { latitude: value.latitude, longitude: value.longitude, zoom: 16 }
+      : { latitude: 20.7099, longitude: -89.0943, zoom: 9 }
+  ).current;
 
-  // También cubre el caso en que la ubicación llega antes de cargar el mapa.
-  const alPrepararMapa = () => {
-    readyRef.current = true;
-    centrarMapa(focus);
-  };
+  // Solo se recentra cuando el formulario lo pide (GPS o localidad).
+  const enfocar =
+    Number.isFinite(focus?.latitude) && Number.isFinite(focus?.longitude)
+      ? { latitude: focus.latitude, longitude: focus.longitude, zoom: focus.zoom ?? 15 }
+      : inicial;
 
-  // Tocar el mapa siempre marca el punto exacto, también cuando
-  // se muestra el punto aproximado de la localidad elegida.
-  const alTocarMapa = (event) => {
-    const coords = event.nativeEvent?.coordinate;
-    if (!coords) return;
-    onChange?.({
-      latitude: coords.latitude,
-      longitude: coords.longitude,
-    });
-  };
+  const marcadores = value
+    ? [{
+        id: "punto",
+        latitude: value.latitude,
+        longitude: value.longitude,
+        kind: "abeja",
+        color: preview ? "#84918A" : "#075A3D",
+        draggable: true,
+        sinPopup: true,
+      }]
+    : [];
 
   return (
-    <MapView
-      ref={mapRef}
+    <LeafletWebMap
       style={styles.map}
-      initialRegion={
-        value
-          ? {
-              latitude: value.latitude,
-              longitude: value.longitude,
-              latitudeDelta: 0.015,
-              longitudeDelta: 0.015,
-            }
-          : INITIAL_REGION
-      }
-      onMapReady={alPrepararMapa}
-      onPress={alTocarMapa}
-    >
-      {value && (
-        <Marker
-          coordinate={{
-            latitude: value.latitude,
-            longitude: value.longitude,
-          }}
-          pinColor={preview ? "#84918A" : "#075A3D"}
-          draggable
-          onDragEnd={(event) => {
-            const coords = event.nativeEvent?.coordinate;
-            if (!coords) return;
-            onChange?.({
-              latitude: coords.latitude,
-              longitude: coords.longitude,
-            });
-          }}
-        />
-      )}
-    </MapView>
+      center={enfocar}
+      centerKey={focus}
+      markers={marcadores}
+      fondoLocal={!sinFondoLocal}
+      fondoLocalUri={fondoUri}
+      onMapPress={(c) => onChange?.(c)}
+      onMarkerDrag={({ latitude, longitude }) => onChange?.({ latitude, longitude })}
+    />
   );
 }
 
 const styles = StyleSheet.create({
-  map: {
-    flex: 1,
-    width: "100%",
-    height: "100%",
-  },
+  map: { flex: 1, width: "100%", height: "100%" },
 });

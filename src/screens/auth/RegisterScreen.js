@@ -43,6 +43,7 @@ import {
 
 import {
   AVISO_PRIVACIDAD_VERSION,
+  CONSENTIMIENTOS,
   TERMINOS_VERSION,
 } from "../../legal/terminos";
 
@@ -56,14 +57,36 @@ export default function RegisterScreen({
   navigation,
   route,
 }) {
-  // Aceptación obligatoria de términos y aviso de privacidad.
-  const [aceptaTerminos, setAceptaTerminos] =
-    useState(false);
+  // Casillas de términos, aviso de privacidad y autorizaciones (todas
+  // obligatorias). id de la casilla -> marcada.
+  const [aceptadas, setAceptadas] =
+    useState({});
+  const aceptaTerminos = CONSENTIMIENTOS.every(
+    (c) => aceptadas[c.id]
+  );
+  const alternarCasilla = (id) => {
+    setAceptadas((a) => ({ ...a, [id]: !a[id] }));
+    setError("");
+  };
+  const alternarTodas = () => {
+    const marcar = !aceptaTerminos;
+    setAceptadas(
+      Object.fromEntries(
+        CONSENTIMIENTOS.map((c) => [c.id, marcar])
+      )
+    );
+    setError("");
+  };
 
-  // «He leído y acepto» en la pantalla de términos regresa aquí.
+  // «He leído y acepto» en la pantalla de términos marca los términos y el
+  // aviso de privacidad (están en el mismo documento).
   useEffect(() => {
     if (route?.params?.aceptoTerminos) {
-      setAceptaTerminos(true);
+      setAceptadas((a) => ({
+        ...a,
+        terminos: true,
+        privacidad: true,
+      }));
       setError("");
       navigation.setParams({ aceptoTerminos: undefined });
     }
@@ -272,7 +295,7 @@ export default function RegisterScreen({
 
       if (!aceptaTerminos) {
         setError(
-          "Para crear tu cuenta debes aceptar los Términos y condiciones y el Aviso de privacidad."
+          "Para crear tu cuenta marca todas las casillas de Términos y condiciones, Aviso de privacidad y autorizaciones."
         );
         return;
       }
@@ -565,38 +588,67 @@ export default function RegisterScreen({
         }
       />
 
-      {/* TÉRMINOS Y CONDICIONES */}
-      <TouchableOpacity
-        style={[styles.terms, aceptaTerminos && styles.termsActive]}
-        onPress={() => {
-          setAceptaTerminos((v) => !v);
-          setError("");
-        }}
-        accessibilityRole="checkbox"
-        accessibilityState={{ checked: aceptaTerminos }}
-        accessibilityLabel="Acepto los Términos y condiciones y el Aviso de privacidad"
-        activeOpacity={0.85}
-      >
-        <View style={[styles.check, aceptaTerminos && styles.checkOn]}>
-          {aceptaTerminos ? (
-            <Ionicons name="checkmark" size={16} color="white" />
-          ) : null}
-        </View>
-
-        <Text style={styles.termsText}>
-          Acepto los{" "}
-          <Text
-            style={styles.termsLink}
-            onPress={() =>
-              navigation.navigate("Terms", { desdeRegistro: true })
-            }
-            accessibilityRole="link"
-          >
-            Términos y condiciones y el Aviso de privacidad
-          </Text>{" "}
-          de KaabMap.
+      {/* TÉRMINOS, AVISO DE PRIVACIDAD Y AUTORIZACIONES */}
+      <View style={styles.terms}>
+        <Text style={styles.termsTitle}>
+          Términos y autorizaciones
         </Text>
-      </TouchableOpacity>
+
+        <TouchableOpacity
+          style={[styles.termsRow, styles.termsAll]}
+          onPress={alternarTodas}
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked: aceptaTerminos }}
+          accessibilityLabel="Aceptar todo"
+          activeOpacity={0.85}
+        >
+          <View style={[styles.check, aceptaTerminos && styles.checkOn]}>
+            {aceptaTerminos ? (
+              <Ionicons name="checkmark" size={16} color="white" />
+            ) : null}
+          </View>
+          <Text style={[styles.termsText, styles.termsAllText]}>
+            Aceptar todo
+          </Text>
+        </TouchableOpacity>
+
+        {CONSENTIMIENTOS.map((c) => {
+          const marcada = Boolean(aceptadas[c.id]);
+          return (
+            <TouchableOpacity
+              key={c.id}
+              style={[styles.termsRow, marcada && styles.termsActive]}
+              onPress={() => alternarCasilla(c.id)}
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: marcada }}
+              accessibilityLabel={`${c.antes}${c.enlace ?? ""}${c.despues ?? ""}`}
+              activeOpacity={0.85}
+            >
+              <View style={[styles.check, marcada && styles.checkOn]}>
+                {marcada ? (
+                  <Ionicons name="checkmark" size={16} color="white" />
+                ) : null}
+              </View>
+
+              <Text style={styles.termsText}>
+                {c.antes}
+                {c.enlace ? (
+                  <Text
+                    style={styles.termsLink}
+                    onPress={() =>
+                      navigation.navigate("Terms", { desdeRegistro: true })
+                    }
+                    accessibilityRole="link"
+                  >
+                    {c.enlace}
+                  </Text>
+                ) : null}
+                {c.despues ?? ""}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
 
       {/* ERROR */}
       {error ? (
@@ -708,15 +760,35 @@ const styles = StyleSheet.create({
     fontWeight: "700",
   },
   terms: {
+    padding: 12,
+    borderRadius: 18,
+    backgroundColor: "#F4F2EA",
+    marginTop: 4,
+    gap: 8,
+  },
+  termsTitle: {
+    fontSize: 14,
+    fontWeight: "900",
+    color: COLORS.primary,
+    marginLeft: 2,
+    marginBottom: 2,
+  },
+  termsRow: {
     flexDirection: "row",
     alignItems: "flex-start",
     gap: 12,
-    padding: 14,
-    borderRadius: 18,
-    backgroundColor: "#F4F2EA",
+    padding: 12,
+    borderRadius: 14,
+    backgroundColor: "white",
     borderWidth: 1.5,
     borderColor: "transparent",
-    marginTop: 4,
+  },
+  termsAll: {
+    backgroundColor: "transparent",
+    paddingVertical: 6,
+  },
+  termsAllText: {
+    fontWeight: "800",
   },
   termsActive: {
     backgroundColor: COLORS.primarySoft,

@@ -1,17 +1,60 @@
 import React, { useEffect } from "react";
-import { StyleSheet, Text, TouchableOpacity } from "react-native";
+import { ActivityIndicator, Alert, Platform, StyleSheet, TouchableOpacity, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useAudioPlayer, useAudioPlayerStatus } from "expo-audio";
+import Svg, { Path } from "react-native-svg";
 
 /*
- * Botón para escuchar el zumbido de una especie (audio subido por el
- * administrador). Solo suena uno a la vez.
+ * Botón del audio descriptivo de una especie (lo sube el administrador).
+ * Va al costado del recuadro de la especie. Solo suena uno a la vez.
  */
+
+const VERDE = "#0B5A3D";
+const FONDO = "#EAF4E9";
+
+// El reproductor de iPhone no abre audios OGG/Opus (Android sí).
+const esOgg = (uri) => /\.(ogg|oga|opus)(\?|#|$)/i.test(uri ?? "");
 
 let sonandoAhora = null;
 
-export default function AudioEspecie({ uri, nombre, compacto = false, style }) {
-  const player = useAudioPlayer(uri ? { uri } : null);
+// Libro abierto con una bocina: «audio descriptivo».
+function IconoAudioDescriptivo({ size = 26, color = VERDE }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 48 48" fill="none">
+      {/* libro */}
+      <Path
+        d="M4 9.5c5.5-1.6 11-1.2 17 2v24c-6-3.2-11.5-3.6-17-2v-24Z M41 9.5c-5.5-1.6-11-1.2-17 2v12"
+        stroke={color}
+        strokeWidth={2.6}
+        strokeLinejoin="round"
+        strokeLinecap="round"
+      />
+      <Path
+        d="M8.5 15.5h8 M8.5 20.5h8 M8.5 25.5h8 M28 15.5h8.5 M28 20.5h4"
+        stroke={color}
+        strokeWidth={2.4}
+        strokeLinecap="round"
+      />
+      {/* bocina */}
+      <Path
+        d="M25 31h4l6-5v17l-6-5h-4v-7Z"
+        stroke={color}
+        strokeWidth={2.6}
+        strokeLinejoin="round"
+      />
+      <Path
+        d="M39 30.5c1.6 1.8 1.6 5.2 0 7 M42.5 27.5c3.3 3.6 3.3 9.4 0 13"
+        stroke={color}
+        strokeWidth={2.4}
+        strokeLinecap="round"
+      />
+    </Svg>
+  );
+}
+
+export default function AudioEspecie({ uri, nombre, style }) {
+  const noDisponible = Platform.OS === "ios" && esOgg(uri);
+  const player = useAudioPlayer(uri && !noDisponible ? { uri } : null);
   const estado = useAudioPlayerStatus(player);
 
   // Al terminar, regresa al inicio para poder escucharlo otra vez.
@@ -31,10 +74,18 @@ export default function AudioEspecie({ uri, nombre, compacto = false, style }) {
 
   if (!uri) return null;
 
+  const especie = nombre ?? "la especie";
   const sonando = Boolean(estado?.playing);
-  const cargando = !estado?.isLoaded;
+  const cargando = !noDisponible && !estado?.isLoaded;
 
   const alternar = () => {
+    if (noDisponible) {
+      Alert.alert(
+        "Audio no disponible",
+        `El audio descriptivo de ${especie} todavía no se puede escuchar en iPhone.`
+      );
+      return;
+    }
     try {
       if (sonando) {
         player.pause();
@@ -54,24 +105,26 @@ export default function AudioEspecie({ uri, nombre, compacto = false, style }) {
 
   return (
     <TouchableOpacity
-      style={[styles.boton, compacto && styles.compacto, sonando && styles.activo, style]}
+      style={[styles.boton, sonando && styles.activo, noDisponible && styles.apagado, style]}
       onPress={alternar}
       disabled={cargando}
+      hitSlop={6}
       accessibilityRole="button"
       accessibilityLabel={
-        sonando ? `Detener zumbido de ${nombre ?? "la especie"}` : `Escuchar zumbido de ${nombre ?? "la especie"}`
+        sonando ? `Detener audio descriptivo de ${especie}` : `Escuchar audio descriptivo de ${especie}`
       }
+      accessibilityState={{ disabled: cargando || noDisponible, busy: cargando }}
       activeOpacity={0.85}
     >
-      <Ionicons
-        name={sonando ? "pause" : "musical-notes-outline"}
-        size={compacto ? 16 : 18}
-        color={sonando ? "#FFFFFF" : "#0B5A3D"}
-      />
-      {!compacto ? (
-        <Text style={[styles.texto, sonando && styles.textoActivo]}>
-          {cargando ? "Cargando…" : sonando ? "Detener" : "Zumbido"}
-        </Text>
+      <IconoAudioDescriptivo color={sonando ? "#FFFFFF" : VERDE} />
+      {cargando ? (
+        <View style={styles.insignia}>
+          <ActivityIndicator size="small" color={VERDE} style={styles.girando} />
+        </View>
+      ) : sonando ? (
+        <View style={[styles.insignia, styles.insigniaActiva]}>
+          <Ionicons name="pause" size={10} color={VERDE} />
+        </View>
       ) : null}
     </TouchableOpacity>
   );
@@ -79,32 +132,35 @@ export default function AudioEspecie({ uri, nombre, compacto = false, style }) {
 
 const styles = StyleSheet.create({
   boton: {
-    flexDirection: "row",
+    width: 46,
+    height: 46,
+    borderRadius: 14,
+    backgroundColor: FONDO,
     alignItems: "center",
-    gap: 6,
-    alignSelf: "flex-start",
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 999,
-    backgroundColor: "#EAF4E9",
-  },
-  compacto: {
-    width: 38,
-    height: 38,
-    paddingHorizontal: 0,
-    paddingVertical: 0,
     justifyContent: "center",
-    alignSelf: "auto",
   },
   activo: {
-    backgroundColor: "#0B5A3D",
+    backgroundColor: VERDE,
   },
-  texto: {
-    color: "#0B5A3D",
-    fontSize: 13,
-    fontWeight: "800",
+  apagado: {
+    opacity: 0.45,
   },
-  textoActivo: {
-    color: "#FFFFFF",
+  insignia: {
+    position: "absolute",
+    right: -4,
+    top: -4,
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: "#FFFFFF",
+    alignItems: "center",
+    justifyContent: "center",
+    boxShadow: "0px 1px 3px rgba(0, 0, 0, 0.2)",
+  },
+  insigniaActiva: {
+    backgroundColor: "#FFFFFF",
+  },
+  girando: {
+    transform: [{ scale: 0.6 }],
   },
 });

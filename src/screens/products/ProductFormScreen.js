@@ -159,7 +159,7 @@ export default function ProductFormScreen({ navigation, route }) {
         throw new Error("El dispositivo no devolvió una ubicación válida.");
       }
       seleccionarPunto({ latitude, longitude });
-      // RegisterLocationMap.web.js usa flyTo y el .native.js animateToRegion.
+      // RegisterLocationMap recentra el mapa cuando cambia este enfoque.
       // El token cambia cada vez que se pulsa el botón, aunque la ubicación sea la misma.
       setEnfoqueMapa((anterior) => ({
         latitude,
